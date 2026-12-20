@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
     "crates/compas-core",
     "crates/compas-dsp",
@@ -20,9 +20,9 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
-edition = "2021"
-rust-version = "1.82"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.85"
 license = "MIT"
 repository = "https://github.com/sergiogallegos/compas"
 authors = ["Sergio Gallegos"]
@@ -44,7 +44,6 @@ tracing = "0.1"
 # Audio I/O + DSP
 cpal = "0.15"          # MIT/Apache-2.0 — cross-platform audio I/O (WASAPI / CoreAudio / ALSA)
 rtrb = "0.3"           # MIT/Apache-2.0 — real-time-safe lock-free SPSC ring buffer
-rubato = "0.16"        # MIT — asynchronous & synchronous resampling
 rustfft = "6"          # MIT/Apache-2.0 — FFT for offline analysis (BPM / key)
 
 # Decoding (pure Rust, MPL-2.0 — permissive, file-level copyleft only)

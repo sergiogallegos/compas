@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Seek, Write};
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 /// Manifest schema version. Bump on any incompatible shape change; [`apply_manifest`] checks it.
@@ -204,6 +204,8 @@ pub fn apply_manifest(
         )));
     }
 
+    let transaction = c.unchecked_transaction()?;
+    let c = &transaction;
     let mut summary = ImportSummary::default();
     for t in &manifest.tracks {
         crate::db::add_track(c, &t.path, &t.title, &t.artist, t.duration_ms)?;
@@ -250,6 +252,7 @@ pub fn apply_manifest(
         summary.crate_id = Some(id);
     }
 
+    transaction.commit()?;
     Ok(summary)
 }
 
@@ -376,6 +379,32 @@ pub fn write_single_entry_zip<W: Write + Seek>(
     Ok(())
 }
 
+/// Each import owns a fresh directory. Dropping it before the DB commit rolls back the files.
+pub fn stage_audio(
+    root: &std::path::Path,
+    manifest: &mut CrateManifest,
+    audio: &HashMap<String, Vec<u8>>,
+) -> std::io::Result<tempfile::TempDir> {
+    std::fs::create_dir_all(root)?;
+    let dir = tempfile::Builder::new().prefix("crate-").tempdir_in(root)?;
+    for track in &mut manifest.tracks {
+        let file = track
+            .file
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("Missing bundled filename"))?;
+        if file != &sanitize_component(file) || file == "." || file == ".." {
+            return Err(std::io::Error::other("Invalid bundled filename"));
+        }
+        let bytes = audio
+            .get(file)
+            .ok_or_else(|| std::io::Error::other("Missing bundled audio"))?;
+        let dest = dir.path().join(file);
+        std::fs::File::create_new(&dest)?.write_all(bytes)?;
+        track.path = dest.to_string_lossy().into_owned();
+    }
+    Ok(dir)
+}
+
 /// Read a package's manifest plus every `audio/<file>` payload into memory, keyed by the archive
 /// filename (matching each track's `file`). Audio is loaded eagerly — fine for a one-shot import.
 pub fn read_package<R: Read + Seek>(
@@ -427,6 +456,39 @@ mod tests {
         crate::db::set_loop(c, path, 0, 100.0, 200.0, Some(4.0)).unwrap();
         crate::db::add_tag(c, path, "banger").unwrap();
         crate::db::add_tag(c, path, "peak-time").unwrap();
+    }
+
+    #[test]
+    fn imports_are_isolated_and_failed_manifest_rolls_back() {
+        let src = mem();
+        seed_track(&src, "/music/a.wav", "A");
+        let id = crate::db::create_crate(&src, "Set", false).unwrap();
+        crate::db::add_to_crate(&src, id, "/music/a.wav").unwrap();
+        let mut manifest = gather_crate(&src, id).unwrap();
+        assign_bundle_files(&mut manifest);
+        let name = manifest.tracks[0].file.clone().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let first = stage_audio(
+            temp.path(),
+            &mut manifest,
+            &HashMap::from([(name.clone(), vec![1])]),
+        )
+        .unwrap();
+        let second = stage_audio(
+            temp.path(),
+            &mut manifest,
+            &HashMap::from([(name.clone(), vec![2])]),
+        )
+        .unwrap();
+        assert_ne!(first.path(), second.path());
+        assert_eq!(std::fs::read(first.path().join(name)).unwrap(), vec![1]);
+        let dst = mem();
+        dst.execute_batch("CREATE TRIGGER fail_import BEFORE INSERT ON crates BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+        assert!(apply_manifest(&dst, &manifest, true).is_err());
+        assert!(crate::db::list_tracks(&dst).unwrap().is_empty());
+        let path = second.path().to_owned();
+        drop(second);
+        assert!(!path.exists());
     }
 
     #[test]

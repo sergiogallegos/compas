@@ -131,7 +131,7 @@ export function TitleBar({
             className={`sync-chip ${syncActive ? "sync-chip--on" : ""}`}
             onClick={onSync}
             disabled={!syncEnabled && !syncActive}
-            title="Continuous beat-sync: Deck B follows Deck A (tempo + phase)"
+            title="Sync the right deck to the left deck"
           >
             <Icon name="link" size={12} /> SYNC
           </button>
@@ -146,7 +146,9 @@ export function TitleBar({
             onClick={() => setMetronomeOn((v) => !v)}
             title={metronomeOn ? "Stop metronome" : "Start metronome"}
           >
-            <Icon name="play" size={13} />
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M3 17 8 3h4l5 14H3ZM10 14l6-10m-4 2 4 2M6 14h8" />
+            </svg>
           </button>
           <span className="mt-btn mono">4/4</span>
           <button

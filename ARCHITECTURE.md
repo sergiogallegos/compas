@@ -126,7 +126,7 @@ Three thread classes; the audio callback is sacred.
   **not** Tauri's shared state. Tauri commands send coarse `EngineMsg`s over a `std::sync::mpsc`
   to that thread, which forwards them as lock-free `AudioCommand`s.
 - **Decoder/analysis workers** decode full local tracks into `Arc<DeckBuffer>` and run offline
-  analysis/stem work. They may allocate, block, and touch disk; the callback never does.
+  analysis. One decoder per deck runs at a time. Workers handle allocation and disk I/O.
 - **Lock-free primitives:** `rtrb` SPSC rings for commands and RT-to-control telemetry/reclaim
   paths. One producer, one consumer, wait-free.
 - **Buffer lifetime rule:** replacing/ejecting a deck must not drop the old `Arc<DeckBuffer>` on
@@ -137,13 +137,16 @@ Three thread classes; the audio callback is sacred.
 
 ## 5. Audio data flow (a local deck, end to end)
 
-1. **Load:** `LocalFileSource::open(path)` probes/decodes header (symphonia), fills
-   `TrackMetadata` (duration, etc.). A worker decodes the full track, then the control thread
-   installs the resulting `Arc<DeckBuffer>` on the target deck via command handoff.
-2. **Analyze (offline, worker):** `compas-dsp::analysis` computes BPM/beatgrid and key from the
-   decoded PCM, writes them back into `TrackMetadata` and the UI.
-3. **Decode loop (worker):** decode the full track to interleaved stereo f32 in RAM, normalize the
-   channel layout, and install it as an `Arc<DeckBuffer>` via command handoff.
+1. **Select.** Each request reserves a deck ticket in shared telemetry. A newer selection or
+   eject supersedes unfinished work. The worker in `src-tauri/src/tracks.rs` decodes local audio
+   to interleaved stereo f32, then prepares waveform peaks, beatgrid, key and ReplayGain.
+2. **Install.** The stream owner confirms ring admission. The callback checks the ticket and
+   protects decks in play or scratch mode. One command installs PCM, grid and ReplayGain.
+   The callback publishes the outcome atomically. Only an accepted installation produces
+   `deck:loaded` and consumes a queued item. Rejected buffers follow the reclaim path.
+3. **Recover.** Stream loss invalidates tickets. The UI observes the engine restart count,
+   stops secondary routes and reloads available deck paths paused. Operators must re-enable
+   monitoring and input. An interrupted recording finalizes any captured audio and reports it.
 4. **Mix (RT):** the callback reads one stereo frame per deck from the buffer using the fractional
    play-head, runs the per-deck processing graph, sends the result to the selected buses, sums the
    master, and writes to the cpal buffer (converted to the device sample format).
@@ -203,6 +206,18 @@ The next hardening pass should make these guarantees explicit:
 9. **Modular deck graph:** implement the target graph above so stems, ReplayGain, FX chains, booth,
    and future mic/aux routing can be added without threading ad hoc taps through the mixer.
 
+### Auto Mix and recording
+
+React selects an eligible live/idle pair. The mixer cues the incoming track, applies sync,
+ramps the crossfader over 16 outgoing beats (shortened to remaining audio) and swaps bass.
+The ramp uses device frames and accounts for reverse. A manual crossfader command cancels
+automation and restores the user EQ. Telemetry reports the physical fader, assignment and sync.
+
+The recorder in `src-tauri/src/recording.rs` drains a stereo f32 ring into a temporary file
+beside the requested destination. A reserved WAV chunk accommodates RF64 for long takes.
+Stop waits for finalization. The writer publishes errors and replaces the destination only
+after a nonempty take has been flushed and synced.
+
 ## 6. Streaming integration (Phase 2) & licensing posture
 
 - **Auth:** Authorization Code **+ PKCE** for Spotify & SoundCloud (public client, no secret),
@@ -244,3 +259,13 @@ The next hardening pass should make these guarantees explicit:
 5. Every RT-safe function carries an `RT-SAFE` doc-comment stating the contract; every offline
    function says so explicitly.
 6. DSP/analysis units are unit-tested (`compas-dsp`, `compas-sources` already have tests).
+
+## Release artifacts
+
+All six crates use Rust Edition 2024 and Cargo resolver 3. Engine crates target Rust 1.85 or newer.
+The Tauri app requires 1.88 or newer for its locked desktop dependencies.
+
+The workspace version feeds the native build. The release workflow checks the version tag,
+Tauri configuration, frontend manifest and lockfiles before building. The desktop bundle uses
+the same vector artwork as the documentation and site. The updater reads the latest published
+release, while draft builds remain available for maintainer review. See the [release checklist](docs/RELEASING.md).

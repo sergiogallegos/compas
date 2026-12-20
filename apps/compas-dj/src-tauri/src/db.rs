@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 /// Managed Tauri state: the single long-lived connection behind a mutex.
@@ -98,7 +98,9 @@ CREATE TABLE IF NOT EXISTS watch_folders (
 /// SQL fragment selecting a comma-joined `tags` column for a track. `path_expr` is how the track's
 /// path is referenced in the enclosing query (`path` or `t.path`).
 fn tags_select(path_expr: &str) -> String {
-    format!("(SELECT GROUP_CONCAT(tag, ',') FROM track_tags tt WHERE tt.track_path = {path_expr}) AS tags")
+    format!(
+        "(SELECT GROUP_CONCAT(tag, ',') FROM track_tags tt WHERE tt.track_path = {path_expr}) AS tags"
+    )
 }
 
 /// Open (creating if needed) the database at `path` and apply the schema.
@@ -738,6 +740,27 @@ mod tests {
         assert_eq!(st.loops[0].beats, Some(4.0));
         assert!((st.grid_offset_sec - 0.012).abs() < 1e-9);
         assert_eq!(st.gain, 1.25);
+    }
+
+    #[test]
+    fn remove_from_one_crate_keeps_other_memberships_and_preparation() {
+        let c = mem();
+        let path = "/song.wav";
+        add_track(&c, path, "Song", "Artist", 1000).unwrap();
+        set_cue(&c, path, 0, 10.).unwrap();
+        set_loop(&c, path, 0, 0., 100., Some(4.)).unwrap();
+        add_tag(&c, path, "keep").unwrap();
+        let a = create_crate(&c, "A", false).unwrap();
+        let b = create_crate(&c, "B", true).unwrap();
+        for id in [a, b] {
+            add_to_crate(&c, id, path).unwrap();
+        }
+        remove_from_crate(&c, a, path).unwrap();
+        assert!(crate_tracks(&c, a).unwrap().is_empty());
+        assert_eq!(crate_tracks(&c, b).unwrap()[0].tags, vec!["keep"]);
+        let track = track_state(&c, path).unwrap();
+        assert_eq!(track.cues.len(), 1);
+        assert_eq!(track.loops.len(), 1);
     }
 
     #[test]

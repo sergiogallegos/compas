@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TitleBar } from "./components/TitleBar";
 import { StatusBar } from "./components/StatusBar";
 import { WaveformZone } from "./components/WaveformZone";
@@ -20,7 +20,7 @@ import { useInternalClock } from "./hooks/useInternalClock";
 import { useMidi } from "./hooks/useMidi";
 import { useMidiMap } from "./hooks/useMidiMap";
 import { useSampler } from "./hooks/useSampler";
-import { controllerFeedback, engineStatus, inTauri, onControllerUpdate, onEngineLoad, onMasterMeter, pickRecordingPath, pitchClassOf, setCrossfader, setCrossfaderConfig, setDeckFxMacro, setMasterGain, startRecording, stopRecording, type ControllerUpdate, type EngineLoad, type EngineStatus, type KeyNotation, type MasterMeter } from "./lib/ipc";
+import { onRecordingFinished, onRecordingError, showError, controllerFeedback, engineStatus, inTauri, onControllerUpdate, onEngineLoad, onMasterMeter, pickRecordingPath, pitchClassOf, setCrossfader, setCrossfaderConfig, setDeckFxMacro, setMasterGain, startRecording, stopRecording, type ControllerUpdate, type EngineLoad, type EngineStatus, type KeyNotation, type MasterMeter } from "./lib/ipc";
 
 const DECK_COLORS = ["var(--deck-a)", "var(--deck-b)", "var(--deck-c)", "var(--deck-d)"];
 const DECK_LETTERS = ["A", "B", "C", "D"];
@@ -39,7 +39,7 @@ export function App() {
 
   const [sampleRate, setSampleRate] = useState<number | null>(null);
   const [audioStatus, setAudioStatus] = useState<Pick<EngineStatus, "audio_online" | "audio_restarting" | "audio_restarts" | "audio_error" | "cue_device_latency_secs" | "cue_prime_latency_secs" | "booth_device_latency_secs" | "booth_prime_latency_secs"> | null>(null);
-  const [master, setMaster] = useState<MasterMeter>({ l: 0, r: 0 });
+  const [master, setMaster] = useState<MasterMeter>({ l: 0, r: 0, crossfader: 0.5, transitioning: false });
   const [load, setLoad] = useState<EngineLoad>({
     load: 0,
     xruns: 0,
@@ -97,7 +97,11 @@ export function App() {
     setXfReverse(reverse);
     if (inTauri()) setCrossfaderConfig(curve, additive ? 1 : 0, reverse).catch(() => {});
   }, []);
-  const auto = useAutoMix([leftDeck, rightDeck], applyCrossfade);
+  const auto = useAutoMix([leftDeck, rightDeck], master.transitioning,
+    decks.some(d => d !== leftDeck && d !== rightDeck && d.state.playing));
+  const restarts = useRef(0);
+  const session = useRef({ decks, cue, aux, booth, internalClock, sampler, recBusy });
+  session.current = { decks, cue, aux, booth, internalClock, sampler, recBusy };
 
   const applyFxMacro = useCallback((deck: number, v: number) => {
     if (inTauri()) setDeckFxMacro(deck, v).catch(() => {});
@@ -110,6 +114,26 @@ export function App() {
       engineStatus()
         .then((s) => {
           if (!alive) return;
+          const current = session.current;
+          if (!current.recBusy) setRecording(s.recording);
+          if (!s.audio_online) {
+            for (const d of current.decks) d.actions.disconnect();
+          }
+          if (s.audio_online && s.audio_restarts > restarts.current) {
+            restarts.current = s.audio_restarts;
+            setXfCurve(1);
+            setXfReverse(false);
+            setXfAdditive(false);
+            for (const bus of [current.cue, current.booth, current.aux]) {
+              if (bus.enabled) void bus.toggle();
+            }
+            for (const deck of current.cue.cued) current.cue.toggleDeckCue(deck);
+            if (current.internalClock.active) current.internalClock.toggle();
+            current.sampler.reset();
+            for (const d of current.decks) {
+              if (!s.decks[d.deck]?.loaded) d.actions.recover();
+            }
+          }
           setSampleRate(s.sample_rate);
           setAudioStatus({
             audio_online: s.audio_online,
@@ -139,18 +163,29 @@ export function App() {
     };
     refreshStatus();
     const statusTimer = window.setInterval(refreshStatus, 2000);
-    const unMeter = onMasterMeter(setMaster);
+    const finished = onRecordingFinished(() => setRecording(false));
+    const errors = onRecordingError();
+    const unMeter = onMasterMeter(m => {
+      setMaster(m);
+      setXfade(m.crossfader);
+    });
     const unLoad = onEngineLoad(setLoad);
     return () => {
       alive = false;
       window.clearInterval(statusTimer);
+      finished.then(u => u());
+      errors.then(u => u());
       unMeter.then((u) => u());
       unLoad.then((u) => u());
     };
   }, []);
 
-  const masterBpm = leftDeck.state.meta ? leftDeck.state.meta.bpm * leftDeck.state.tempo : null;
-  const loadedPaths = decks.map((d) => d.state.meta?.path);
+  const leader = decks.find(d => d.state.isLeader && d.state.playing && d.state.meta)
+    ?? decks.find(d => d.state.playing && !d.state.synced) ?? leftDeck;
+  const masterBpm = leader.state.meta ? leader.state.meta.bpm * leader.state.tempo : null;
+  const loadedPaths = useMemo(() => decks.map(d => d.state.meta?.path),
+    [deckA.state.meta, deckB.state.meta, deckC.state.meta, deckD.state.meta]);
+  const loadingMask = decks.reduce((mask, d) => mask | (d.state.loading ? 1 << d.deck : 0), 0);
   const profileInitial = profileName.trim().charAt(0).toUpperCase() || "M";
 
   useEffect(() => {
@@ -171,8 +206,8 @@ export function App() {
           setRecording(true);
         }
       }
-    } catch {
-      setRecording(false);
+    } catch (e) {
+      void showError(e);
     } finally {
       setRecBusy(false);
     }
@@ -313,6 +348,7 @@ export function App() {
   }, [pushFeedback]);
 
   const slotLane = (d: DeckController) => ({
+    keyNotation,
     state: d.state,
     letter: DECK_LETTERS[d.deck],
     color: DECK_COLORS[d.deck],
@@ -407,7 +443,7 @@ export function App() {
               </div>
             </>
           )}
-          <Library loadedPaths={loadedPaths} keyNotation={keyNotation} />
+          <Library loadedPaths={loadedPaths} loadingMask={loadingMask} keyNotation={keyNotation} />
         </div>
       </div>
       <StatusBar sampleRate={sampleRate} audioStatus={audioStatus} />

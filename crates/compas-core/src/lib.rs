@@ -13,7 +13,7 @@ mod error;
 pub mod mapping;
 mod track;
 
-pub use automix::{plan_next, score_transition, TrackInfo};
+pub use automix::{TrackInfo, plan_next, score_transition};
 pub use buffer::DeckBuffer;
 pub use capabilities::{SourceCapabilities, SourceKind};
 pub use control::{Behavior, ControlId, ControlSpec, Registry, Unit};

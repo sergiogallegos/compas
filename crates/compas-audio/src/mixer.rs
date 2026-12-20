@@ -1,12 +1,12 @@
 //! The mixer and command protocol. Everything here runs on the audio thread.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use compas_core::DeckBuffer;
 use compas_dsp::{
-    meta_map, Biquad, BiquadCoeffs, Crossfader, FxChain, GainSmoother, LinkType, Synth,
-    ThreeBandEq, TimeStretch, Waveform, XfaderMode,
+    Biquad, BiquadCoeffs, Crossfader, FxChain, GainSmoother, LinkType, Synth, ThreeBandEq,
+    TimeStretch, Waveform, XfaderMode, meta_map,
 };
 
 /// FX chain slot indices (the default deck chain order: echo → reverb → flanger → bitcrusher).
@@ -119,6 +119,10 @@ impl SyncMode {
 /// ring so it is dropped on the control thread, never freed on the RT path.
 pub enum AudioCommand {
     SetCrossfader(f32),
+    AutoMix {
+        from: usize,
+        to: usize,
+    },
     /// Configure the crossfader response: `curve` (steepness, ≥0.25), `mode` (0 = constant-power,
     /// 1 = additive/cut), and `reverse` (swap A/B sides).
     SetCrossfaderConfig {
@@ -308,12 +312,15 @@ pub enum AudioCommand {
     /// `beat_offset`/`beat_interval` are the analyzed beatgrid in source frames (for sync).
     LoadDeck {
         deck: usize,
+        ticket: u64,
+        replay_gain: f32,
         buffer: Arc<DeckBuffer>,
         beat_offset: f64,
         beat_interval: f64,
     },
     UnloadDeck {
         deck: usize,
+        ticket: u64,
     },
     /// Update a deck's beatgrid (source frames) — e.g. after a manual grid-anchor nudge.
     SetBeatgrid {
@@ -411,6 +418,10 @@ pub enum AudioCommand {
 pub struct DeckTelemetry {
     playhead_bits: [AtomicU64; NUM_DECKS],
     playing: [AtomicBool; NUM_DECKS],
+    blend: AtomicU64,
+    routing: [AtomicU64; NUM_DECKS],
+    requests: [AtomicU64; NUM_DECKS],
+    completed: [AtomicU64; NUM_DECKS],
     loaded: [AtomicBool; NUM_DECKS],
     /// Per-deck output peak (pre-crossfader), f32 bits in an AtomicU64-as-u32 slot.
     level_bits: [AtomicU64; NUM_DECKS],
@@ -439,10 +450,60 @@ pub struct DeckTelemetry {
 }
 
 impl DeckTelemetry {
+    /// Physical crossfader position and active transition flag from the same block.
+    pub fn blend(&self) -> (f32, bool) {
+        let value = self.blend.load(Ordering::Relaxed);
+        (f32::from_bits(value as u32), value >> 32 != 0)
+    }
+
+    pub fn routing(&self, deck: usize) -> (u8, bool) {
+        let value = self
+            .routing
+            .get(deck)
+            .map_or(1, |v| v.load(Ordering::Relaxed));
+        ((value & 3) as u8, value & 4 != 0)
+    }
+
+    /// Reserve a new deck operation. Odd IDs are reserved for rejected operations.
+    pub fn request_track(&self, deck: usize) -> Option<u64> {
+        self.requests
+            .get(deck)
+            .map(|v| v.fetch_add(2, Ordering::AcqRel).wrapping_add(2))
+    }
+
+    /// RT-SAFE. Superseded decodes must never replace a later selection.
+    pub fn current_request(&self, deck: usize, ticket: u64) -> bool {
+        self.requests
+            .get(deck)
+            .is_some_and(|v| v.load(Ordering::Acquire) == ticket)
+    }
+
+    pub fn track_result(&self, deck: usize, ticket: u64) -> Option<bool> {
+        let result = self.completed.get(deck)?.load(Ordering::Acquire);
+        (result & !1 == ticket).then_some(result == ticket)
+    }
+
+    /// Called only after the old stream has stopped.
+    pub fn invalidate_tracks(&self) {
+        self.blend
+            .store(u64::from(0.5f32.to_bits()), Ordering::Relaxed);
+        self.master_l_bits.store(0, Ordering::Relaxed);
+        self.master_r_bits.store(0, Ordering::Relaxed);
+        for deck in 0..NUM_DECKS {
+            self.request_track(deck);
+            self.playing[deck].store(false, Ordering::Release);
+            self.loaded[deck].store(false, Ordering::Release);
+        }
+    }
+
     pub fn new() -> Self {
         DeckTelemetry {
             playhead_bits: std::array::from_fn(|_| AtomicU64::new(0)),
             playing: std::array::from_fn(|_| AtomicBool::new(false)),
+            blend: AtomicU64::new(0.5f32.to_bits() as u64),
+            routing: Default::default(),
+            requests: Default::default(),
+            completed: Default::default(),
             loaded: std::array::from_fn(|_| AtomicBool::new(false)),
             level_bits: std::array::from_fn(|_| AtomicU64::new(0)),
             master_l_bits: AtomicU64::new(0),
@@ -554,6 +615,7 @@ impl Default for DeckTelemetry {
 /// Order is filter → EQ, preserved from the original inline implementation. All processor state
 /// is allocated on construction; parameter changes are command-side coefficient updates. RT-SAFE.
 struct ToneStage {
+    eq: [f32; 3],
     eq_l: ThreeBandEq,
     eq_r: ThreeBandEq,
     filter_l: Biquad,
@@ -565,6 +627,7 @@ struct ToneStage {
 impl ToneStage {
     fn new(device_rate: f32) -> Self {
         ToneStage {
+            eq: [0.; 3],
             eq_l: ThreeBandEq::new(device_rate),
             eq_r: ThreeBandEq::new(device_rate),
             filter_l: Biquad::new(BiquadCoeffs::IDENTITY),
@@ -589,6 +652,13 @@ impl ToneStage {
 
     /// Update the 3-band EQ gains (dB). Command-side; coefficient update only. RT-SAFE.
     fn set_eq(&mut self, low_db: f32, mid_db: f32, high_db: f32) {
+        self.eq = [low_db, mid_db, high_db];
+        self.apply_eq(low_db);
+    }
+
+    /// Temporary bass swap leaves the user EQ intact. RT-SAFE.
+    fn apply_eq(&mut self, low_db: f32) {
+        let [_, mid_db, high_db] = self.eq;
         let sr = self.device_rate;
         self.eq_l.set_gains_db(sr, low_db, mid_db, high_db);
         self.eq_r.set_gains_db(sr, low_db, mid_db, high_db);
@@ -857,6 +927,31 @@ impl DeckPlayer {
             cue_mode: CueMode::Cdj,
             cue_previewing: false,
         }
+    }
+
+    /// Clear track-local state without rebuilding DSP or changing channel routing. RT-SAFE.
+    fn reset_transport(&mut self) {
+        self.playhead = 0.0;
+        self.tempo = 1.0;
+        self.playing = false;
+        self.scratching = false;
+        self.scratch_speed = 0.0;
+        self.keylock.set_active(false);
+        self.keylock.set_pitch_semitones(0.0);
+        self.fx.reset();
+        self.loop_active = false;
+        self.loop_in = 0.0;
+        self.loop_out = 0.0;
+        self.roll_active = false;
+        self.slip_playhead = 0.0;
+        self.cue_point = 0.0;
+        self.cue_previewing = false;
+        self.beat_offset = 0.0;
+        self.beat_interval = 0.0;
+        self.sync_master = None;
+        self.sync_live = false;
+        self.sync_internal = false;
+        self.sync_tempo = None;
     }
 
     /// Scale the loop length by `factor`, anchored at the loop-in. RT-SAFE.
@@ -1144,6 +1239,7 @@ impl InternalClock {
 pub struct Mixer {
     decks: [DeckPlayer; NUM_DECKS],
     crossfader: Crossfader,
+    transition: Option<Transition>,
     master: GainSmoother,
     commands: rtrb::Consumer<AudioCommand>,
     reclaim: Producer<Arc<DeckBuffer>>,
@@ -1173,7 +1269,102 @@ pub struct Mixer {
     internal_clock: InternalClock,
 }
 
+#[derive(Clone, Copy)]
+struct Transition {
+    from: usize,
+    to: usize,
+    elapsed: u32,
+    duration: u32,
+}
+
 impl Mixer {
+    /// Arm both decks and the fader in one command before rendering any incoming audio. RT-SAFE.
+    fn start_transition(&mut self, from: usize, to: usize) {
+        if self.transition.is_some()
+            || from >= NUM_DECKS
+            || to >= NUM_DECKS
+            || from == to
+            || self.decks[from].buffer.is_none()
+            || !self.decks[from].playing
+            || self.decks[to].buffer.is_none()
+            || self
+                .decks
+                .iter()
+                .enumerate()
+                .any(|(i, d)| d.scratching || (i != from && d.playing))
+        {
+            return;
+        }
+        let live = &mut self.decks[from];
+        let frames_per_beat = if live.beat_interval > 0. {
+            live.beat_interval / (live.base_ratio * live.sync_tempo.unwrap_or(live.tempo))
+        } else {
+            self.device_rate as f64 * 0.5
+        };
+        let remaining = live.buffer.as_ref().map_or(0., |buf| {
+            (buf.frames() as f64 - live.playhead) / (live.base_ratio * live.tempo)
+        });
+        live.xfader_assign = XfaderAssign::A;
+        live.sync_master = None;
+        let incoming = &mut self.decks[to];
+        incoming.xfader_assign = XfaderAssign::B;
+        incoming.sync_master = Some(from);
+        incoming.sync_internal = false;
+        incoming.sync_live = false;
+        incoming.playhead = incoming.beat_offset.max(0.);
+        incoming.keylock.mark_jumped();
+        incoming.loop_active = false;
+        incoming.roll_active = false;
+        incoming.playing = true;
+        self.transition = Some(Transition {
+            from,
+            to,
+            elapsed: 0,
+            duration: (frames_per_beat * 16.).min(remaining).max(1.) as u32,
+        });
+    }
+
+    /// Advance in device frames. Recalculate EQ coefficients at most once per 256 frames. RT-SAFE.
+    #[inline]
+    fn advance_transition(&mut self) {
+        let Some(t) = self.transition.as_mut() else {
+            return;
+        };
+        let from = t.from;
+        let to = t.to;
+        let incoming = self.decks[to].playing;
+        let end = !incoming || !self.decks[from].playing || t.elapsed >= t.duration;
+        let p = if !incoming {
+            0.
+        } else if end {
+            1.
+        } else {
+            t.elapsed as f32 / t.duration as f32
+        };
+        self.crossfader.automate(p);
+        if end || t.elapsed % 256 == 0 {
+            for (index, amount) in [(from, p), (to, 1. - p)] {
+                let tone = &mut self.decks[index].tone;
+                let low = tone.eq[0];
+                tone.apply_eq(if end {
+                    low
+                } else {
+                    low + (-26. - low) * amount
+                });
+            }
+        }
+        if end {
+            if incoming {
+                self.decks[from].playing = false;
+            }
+            self.decks[to].sync_master = None;
+            self.decks[to].sync_tempo = None;
+            self.transition = None;
+        } else {
+            t.elapsed += 1;
+        }
+    }
+
     pub fn new(
         device_rate: f32,
         commands: rtrb::Consumer<AudioCommand>,
@@ -1191,6 +1382,7 @@ impl Mixer {
                 };
                 d
             }),
+            transition: None,
             crossfader: Crossfader::new(device_rate),
             master: GainSmoother::new(0.85, device_rate, 10.0),
             commands,
@@ -1400,8 +1592,8 @@ impl Mixer {
             // Rate-match: follower advances so its beats tick at the master's beat rate.
             let master_beat_rate = m_adv / m_int; // beats per output sample
             let base_adv = master_beat_rate * d.beat_interval; // follower frames per sample
-                                                               // Phase error (master − follower), wrapped to the nearest beat [−0.5, 0.5].
-                                                               // Tempo-only sync rate-matches without pulling phase, so the DJ can hold an offset.
+            // Phase error (master − follower), wrapped to the nearest beat [−0.5, 0.5].
+            // Tempo-only sync rate-matches without pulling phase, so the DJ can hold an offset.
             let bend = match d.sync_mode {
                 SyncMode::TempoOnly => 0.0,
                 SyncMode::Full => {
@@ -1441,7 +1633,17 @@ impl Mixer {
     pub fn drain_commands(&mut self) {
         while let Ok(cmd) = self.commands.pop() {
             match cmd {
-                AudioCommand::SetCrossfader(p) => self.crossfader.set_position(p),
+                AudioCommand::AutoMix { from, to } => self.start_transition(from, to),
+                AudioCommand::SetCrossfader(p) => {
+                    if let Some(t) = self.transition.take() {
+                        for i in [t.from, t.to] {
+                            let tone = &mut self.decks[i].tone;
+                            tone.apply_eq(tone.eq[0]);
+                        }
+                        self.decks[t.to].sync_master = None;
+                    }
+                    self.crossfader.set_position(p);
+                }
                 AudioCommand::SetCrossfaderConfig {
                     curve,
                     mode,
@@ -1563,7 +1765,7 @@ impl Mixer {
                                 d.keylock.mark_jumped();
                             }
                         }
-                        d.playing = playing;
+                        d.playing = playing && d.buffer.is_some();
                     }
                 }
                 AudioCommand::SetDeckTempo { deck, ratio } => {
@@ -1630,31 +1832,30 @@ impl Mixer {
                 }
                 AudioCommand::LoadDeck {
                     deck,
+                    ticket,
+                    replay_gain,
                     buffer,
                     beat_offset,
                     beat_interval,
                 } => {
-                    if let Some(d) = self.decks.get_mut(deck) {
-                        d.base_ratio = buffer.source_rate as f64 / self.device_rate as f64;
-                        d.playhead = 0.0;
-                        d.tempo = 1.0;
-                        d.playing = false;
-                        d.scratching = false;
-                        d.scratch_speed = 0.0;
-                        d.keylock.set_active(false);
-                        d.keylock.set_pitch_semitones(0.0);
-                        d.fx.reset();
-                        d.loop_active = false;
-                        d.cue_point = 0.0;
-                        d.cue_previewing = false;
-                        d.pregain.set(1.0);
-                        d.beat_offset = beat_offset;
-                        d.beat_interval = beat_interval;
-                        d.sync_master = None;
-                        d.sync_tempo = None;
-                        let old = d.buffer.replace(buffer);
-                        self.retire(old);
+                    if !self.telemetry.current_request(deck, ticket) {
+                        self.retire(Some(buffer));
+                        continue;
                     }
+                    let d = &mut self.decks[deck];
+                    if d.playing || d.scratching {
+                        self.retire(Some(buffer));
+                        self.telemetry.completed[deck].store(ticket | 1, Ordering::Release);
+                        continue;
+                    }
+                    d.reset_transport();
+                    d.base_ratio = buffer.source_rate as f64 / self.device_rate as f64;
+                    d.pregain.set(replay_gain.clamp(0.1, 8.0));
+                    d.beat_offset = beat_offset;
+                    d.beat_interval = beat_interval;
+                    let old = d.buffer.replace(buffer);
+                    self.retire(old);
+                    self.telemetry.completed[deck].store(ticket, Ordering::Release);
                 }
                 AudioCommand::SetBeatgrid {
                     deck,
@@ -1830,22 +2031,19 @@ impl Mixer {
                     self.sampler.set_loop(slot, looping)
                 }
                 AudioCommand::SetSamplerGain { gain } => self.sampler.set_gain(gain),
-                AudioCommand::UnloadDeck { deck } => {
-                    if let Some(d) = self.decks.get_mut(deck) {
-                        d.playing = false;
-                        d.scratching = false;
-                        d.scratch_speed = 0.0;
-                        d.keylock.set_active(false);
-                        d.keylock.set_pitch_semitones(0.0);
-                        d.fx.reset();
-                        d.playhead = 0.0;
-                        d.loop_active = false;
-                        d.sync_master = None;
-                        d.sync_tempo = None;
-                        d.beat_interval = 0.0;
-                        let old = d.buffer.take();
-                        self.retire(old);
+                AudioCommand::UnloadDeck { deck, ticket } => {
+                    if !self.telemetry.current_request(deck, ticket) {
+                        continue;
                     }
+                    let d = &mut self.decks[deck];
+                    if d.playing || d.scratching {
+                        self.telemetry.completed[deck].store(ticket | 1, Ordering::Release);
+                        continue;
+                    }
+                    d.reset_transport();
+                    let old = d.buffer.take();
+                    self.retire(old);
+                    self.telemetry.completed[deck].store(ticket, Ordering::Release);
                 }
             }
         }
@@ -1856,6 +2054,7 @@ impl Mixer {
     /// sum through at unity (4-deck fader matrix is a P4 concern).
     #[inline]
     pub fn next_frame(&mut self) -> (f32, f32) {
+        self.advance_transition();
         self.update_sync();
         let (ga, gb) = self.crossfader.next_gains();
         let mut l = 0.0;
@@ -1957,7 +2156,16 @@ impl Mixer {
     /// RT-SAFE (relaxed atomic stores only).
     #[inline]
     pub fn publish_telemetry(&mut self) {
+        self.telemetry.blend.store(
+            u64::from(self.crossfader.position().to_bits())
+                | ((self.transition.is_some() as u64) << 32),
+            Ordering::Relaxed,
+        );
         for (i, d) in self.decks.iter().enumerate() {
+            self.telemetry.routing[i].store(
+                d.xfader_assign as u64 | (u64::from(d.sync_master.is_some()) << 2),
+                Ordering::Relaxed,
+            );
             self.telemetry.playhead_bits[i].store(d.playhead.to_bits(), Ordering::Relaxed);
             self.telemetry.playing[i].store(d.playing, Ordering::Relaxed);
             self.telemetry.loaded[i].store(d.buffer.is_some(), Ordering::Relaxed);
@@ -2201,6 +2409,180 @@ mod tests {
             ctx,
             Mixer::new(48_000.0, crx, rtx, Arc::new(DeckTelemetry::new())),
         )
+    }
+
+    #[test]
+    fn replacement_is_ordered_protected_and_clears_slip() {
+        let (mut tx, mut m) = mixer_with_commands();
+        let load = |ticket| AudioCommand::LoadDeck {
+            deck: 0,
+            ticket,
+            buffer: small_buffer(0.5),
+            beat_offset: 0.,
+            beat_interval: 10.,
+            replay_gain: 0.7,
+        };
+        let stale = m.telemetry.request_track(0).unwrap();
+        let fresh = m.telemetry.request_track(0).unwrap();
+        tx.push(load(stale)).unwrap();
+        m.drain_commands();
+        assert!(m.decks[0].buffer.is_none());
+        tx.push(load(fresh)).unwrap();
+        m.drain_commands();
+        assert_eq!(m.telemetry.track_result(0, fresh), Some(true));
+        m.decks[0].playing = true;
+        let blocked = m.telemetry.request_track(0).unwrap();
+        tx.push(load(blocked)).unwrap();
+        tx.push(AudioCommand::UnloadDeck {
+            deck: 0,
+            ticket: blocked,
+        })
+        .unwrap();
+        m.drain_commands();
+        assert!(m.decks[0].playing && m.decks[0].buffer.is_some());
+        assert_eq!(m.telemetry.track_result(0, blocked), Some(false));
+        m.decks[0].playing = false;
+        for eject in [false, true] {
+            m.decks[0].playhead = 9.;
+            let roll = |active| AudioCommand::SetLoopRoll {
+                deck: 0,
+                in_frame: 1.,
+                out_frame: 7.,
+                active,
+            };
+            tx.push(roll(true)).unwrap();
+            m.drain_commands();
+            assert!(m.decks[0].roll_active);
+            if eject {
+                tx.push(AudioCommand::UnloadDeck {
+                    deck: 0,
+                    ticket: m.telemetry.request_track(0).unwrap(),
+                })
+                .unwrap();
+                m.drain_commands();
+                assert!(m.decks[0].buffer.is_none());
+            }
+            tx.push(load(m.telemetry.request_track(0).unwrap()))
+                .unwrap();
+            tx.push(roll(false)).unwrap();
+            m.drain_commands();
+            assert_eq!(m.decks[0].playhead, 0.);
+            assert!(!m.decks[0].roll_active);
+        }
+    }
+
+    #[test]
+    fn automix_keeps_incoming_audible_both_directions() {
+        for reverse in [false, true] {
+            for mode in [0, 1] {
+                let (mut tx, mut mixer) = mixer_with_commands();
+                for d in &mut mixer.decks[..2] {
+                    d.buffer = Some(Arc::new(DeckBuffer::new(vec![0.2; 48000], 48000)));
+                    d.beat_interval = 100.;
+                }
+                mixer.decks[0].playing = true;
+                tx.push(AudioCommand::SetCrossfaderConfig {
+                    curve: 1.,
+                    mode,
+                    reverse,
+                })
+                .unwrap();
+                for (from, to) in [(0, 1), (1, 0)] {
+                    tx.push(AudioCommand::AutoMix { from, to }).unwrap();
+                    mixer.drain_commands();
+                    for _ in 0..1600 {
+                        mixer.next_frame();
+                    }
+                    assert!(mixer.decks[from].playing);
+                    for _ in 0..512 {
+                        mixer.next_frame();
+                    }
+                    assert!(mixer.next_frame().0 > 0.1);
+                    assert!(!mixer.decks[from].playing && mixer.decks[to].playing);
+                    assert_eq!(mixer.crossfader.position(), if reverse { 0. } else { 1. });
+                    assert!(mixer.transition.is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn four_deck_recording_stress() {
+        // Run with --release -- --nocapture for timing. No wall-clock assertion on shared CI.
+        for size in [64, 128, 256] {
+            let (mut tx, mut mixer) = mixer_with_commands();
+            let samples = (0..96000)
+                .flat_map(|i| {
+                    let x = (i as f32 * 0.11).sin() * 0.1;
+                    [x, -x]
+                })
+                .collect();
+            let buffer = Arc::new(DeckBuffer::new(samples, 48000));
+            for (deck, d) in mixer.decks.iter_mut().enumerate() {
+                d.buffer = Some(buffer.clone());
+                d.playing = true;
+                d.tempo = 1.06;
+                tx.push(AudioCommand::SetDeckKeylock { deck, active: true })
+                    .unwrap();
+                tx.push(AudioCommand::SetDeckEcho {
+                    deck,
+                    active: true,
+                    time_sec: 0.1,
+                    feedback: 0.4,
+                    mix: 0.3,
+                })
+                .unwrap();
+                tx.push(AudioCommand::SetDeckReverb {
+                    deck,
+                    active: true,
+                    room_size: 0.5,
+                    mix: 0.2,
+                })
+                .unwrap();
+            }
+            let (sink, mut rx) = rtrb::RingBuffer::new(size * 2);
+            tx.push(AudioCommand::StartRecording { sink }).unwrap();
+            let mut timings = Vec::with_capacity(48000 / size);
+            let mut peak = 0f32;
+            for _ in 0..48000 / size {
+                let start = std::time::Instant::now();
+                mixer.drain_commands();
+                for _ in 0..size {
+                    std::hint::black_box(mixer.next_frame());
+                }
+                mixer.publish_telemetry();
+                timings.push(start.elapsed().as_micros());
+                for _ in 0..size * 2 {
+                    let v = rx.pop().unwrap();
+                    assert!(v.is_finite());
+                    peak = peak.max(v.abs());
+                }
+            }
+            assert!(peak > 0.01);
+            assert_eq!(mixer.telemetry.record_ring_drops(), 0);
+            timings.sort_unstable();
+            eprintln!(
+                "{size} frames: p99 {} us, budget {} us",
+                timings[timings.len() * 99 / 100],
+                size * 1000000 / 48000
+            );
+        }
+    }
+
+    #[test]
+    fn output_loss_invalidates_decoders_and_transport() {
+        let (mut tx, mut mixer) = mixer_with_commands();
+        arm_sync_decks(&mut mixer);
+        mixer.publish_telemetry();
+        let ticket = mixer.telemetry.request_track(0).unwrap();
+        mixer.telemetry.invalidate_tracks();
+        assert!(!mixer.telemetry.is_playing(0));
+        assert!(!mixer.telemetry.is_loaded(0));
+        assert!(!mixer.telemetry.current_request(0, ticket));
+        tx.push(AudioCommand::UnloadDeck { deck: 0, ticket })
+            .unwrap();
+        mixer.drain_commands();
+        assert_eq!(mixer.telemetry.track_result(0, ticket), None);
     }
 
     fn arm_sync_decks(mixer: &mut Mixer) {

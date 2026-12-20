@@ -1,6 +1,8 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { memo, forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
   dbAddToCrate,
+  dbRemoveFromCrate,
+  showError,
   dbCrateTracks,
   addWatchFolder,
   dbAddTag,
@@ -25,6 +27,7 @@ import {
   type KeyNotation,
 } from "../lib/ipc";
 import { useLibrary } from "../hooks/useLibrary";
+import { visibleRows, emptyDeck } from "../lib/library";
 import { Icon } from "./icons";
 
 const MAGENTA = "var(--accent)";
@@ -42,16 +45,20 @@ function fmtMs(ms: number): string {
 }
 
 /** `loadedPaths[0]` = Deck A's file path, `[1]` = Deck B's — for A/B row tags. */
-export const Library = forwardRef<
+export const Library = memo(forwardRef<
   HTMLElement,
   {
+    loadingMask: number;
     loadedPaths: (string | undefined)[];
     keyNotation?: KeyNotation;
     focusTarget?: "library" | "crates" | null;
     focusSeq?: number;
   }
->(function Library({ loadedPaths, keyNotation = "camelot", focusTarget = null, focusSeq = 0 }, ref) {
+>(function Library({ loadedPaths, loadingMask, keyNotation = "camelot", focusTarget = null, focusSeq = 0 }, ref) {
   const lib = useLibrary();
+  const [expanded, setExpanded] = useState(false);
+  const [removing, setRemoving] = useState<DbTrack | null>(null);
+  const [queueBusy, setQueueBusy] = useState(false);
   const [q, setQ] = useState("");
   const rootRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -65,10 +72,8 @@ export const Library = forwardRef<
   // Debounced search via the engine query grammar (bpm:120-128 key:8A artist:foo -live); falls
   // back to a client-side title/artist filter outside Tauri.
   useEffect(() => {
-    setSuggestFor(null);
     const query = q.trim();
     if (query === "") {
-      setResults(null);
       return;
     }
     if (!inTauri()) {
@@ -77,10 +82,11 @@ export const Library = forwardRef<
       );
       return;
     }
+    let active = true;
     const id = setTimeout(() => {
-      dbSearch(query).then(setResults).catch(() => {});
+      dbSearch(query).then(rows => { if (active) setResults(rows); }).catch(showError);
     }, 180);
-    return () => clearTimeout(id);
+    return () => { active = false; clearTimeout(id); };
   }, [q, lib.tracks]);
 
   // Crates / playlists.
@@ -108,10 +114,10 @@ export const Library = forwardRef<
   // Export a crate to a portable manifest file; import one back (recreating the crate + its
   // tracks' cues/loops/grids/key/tags). Refresh the rail + library after an import.
   const exportCrateFile = (c: DbCrate) => {
-    exportCrate(c.id, c.name).catch(() => {});
+    exportCrate(c.id, c.name).catch(showError);
   };
   const importCrateFile = async () => {
-    const summary = await importCrate().catch(() => null);
+    const summary = await importCrate().catch(showError);
     if (!summary) return;
     refreshCrates();
     lib.refresh();
@@ -129,22 +135,52 @@ export const Library = forwardRef<
   const queueTrack = (t: DbTrack) => {
     setQueue((cur) => (cur.some((q) => q.path === t.path) ? cur : [...cur, t]));
   };
+  const loadEmpty = async (t: DbTrack) => {
+    const deck = emptyDeck(loadedPaths, loadingMask);
+    if (deck < 0) {
+      void showError("All decks are occupied. Eject a paused track to free a deck.");
+      return false;
+    }
+    return loadTrack(deck, t.path);
+  };
   const loadNextQueued = async () => {
     const [next] = queue;
-    if (!next) return;
-    const emptyDeck = loadedPaths.findIndex((p) => !p);
-    const targetDeck = emptyDeck >= 0 ? emptyDeck : 1;
-    await loadTrack(targetDeck, next.path).catch(() => {});
-    setQueue((cur) => cur.slice(1));
+    if (!next || queueBusy) return;
+    setQueueBusy(true);
+    try {
+      if (await loadEmpty(next)) setQueue(cur => cur[0] === next ? cur.slice(1) : cur);
+    } finally {
+      setQueueBusy(false);
+    }
+  };
+
+  const removeTrack = async (track: DbTrack, crateId?: number) => {
+    setRemoving(null);
+    try {
+      if (crateId !== undefined) {
+        await dbRemoveFromCrate(crateId, track.path);
+        if (q.trim()) return refreshCrates();
+      }
+      else {
+        await lib.remove(track.path);
+        setQueue(cur => cur.filter(t => t.path !== track.path));
+      }
+      setResults(cur => cur?.filter(t => t.path !== track.path) ?? null);
+      refreshCrates();
+    } catch (e) {
+      void showError(e);
+    }
   };
 
   // Auto-mix planner: ranked next-track suggestions after `t`.
   const suggestNext = (t: DbTrack) => {
+    setActiveCrate(null);
     setQ("");
     setSuggestFor(t.title);
     dbPlanNext(t.path, 12).then(setResults).catch(() => {});
   };
   const clearView = () => {
+    setActiveCrate(null);
     setResults(null);
     setSuggestFor(null);
     setQ("");
@@ -187,7 +223,7 @@ export const Library = forwardRef<
     return () => {
       un.then((u) => u());
     };
-  }, [lib, refreshFolders]);
+  }, [lib.refresh, refreshFolders]);
   const addFolder = async () => {
     const dir = await pickFolder().catch(() => null);
     if (!dir) return;
@@ -217,6 +253,21 @@ export const Library = forwardRef<
   const baseName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
 
   const filtered = results ?? lib.tracks;
+  const viewport = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(0);
+  const [height, setHeight] = useState(400);
+  useEffect(() => {
+    const node = viewport.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => setHeight(node.clientHeight));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    viewport.current?.scrollTo(0, 0);
+    setTop(0);
+  }, [q, activeCrate, suggestFor]);
+  const rows = visibleRows(filtered.length, top, height);
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -232,10 +283,24 @@ export const Library = forwardRef<
   }, [focusSeq, focusTarget]);
 
   return (
-    <section className="library" ref={rootRef}>
+    <section className={expanded ? "library library--expanded" : "library"} ref={rootRef}>
+      {removing && (
+        <dialog className="remove-track" ref={node => { if (node && !node.open) node.showModal(); }}
+          onCancel={() => setRemoving(null)} aria-labelledby="remove-title">
+          <h3 id="remove-title">{removing.title}</h3>
+          <p>Removing this track from the library deletes its cues, loops, tags and crate memberships. The audio file stays on disk.</p>
+          <div>
+            <button className="add-btn" autoFocus onClick={() => setRemoving(null)}>Cancel</button>
+            {activeCrate && !activeCrate.is_smart && !q.trim() && (
+              <button className="add-btn" onClick={() => removeTrack(removing, activeCrate.id)}>Remove from this crate only</button>
+            )}
+            <button className="add-btn danger" onClick={() => removeTrack(removing)}>Remove from library</button>
+          </div>
+        </dialog>
+      )}
       <aside className={`sources ${cratesPulse ? "sources--focus" : ""}`}>
         <div className="overline src-group">SOURCES</div>
-        <div className="src-row src-row--active">
+        <div className={activeCrate ? "src-row" : "src-row src-row--active"} onClick={clearView}>
           <span className="src-dot" style={{ background: MAGENTA }} />
           <span className="src-name">Local Library</span>
           <span className="ctrl-tag" style={{ color: "var(--status-ok)", borderColor: "#3ddc9755" }}>
@@ -300,7 +365,14 @@ export const Library = forwardRef<
             <input
               ref={searchRef}
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setSuggestFor(null);
+                setQ(e.target.value);
+                if (!e.target.value.trim()) {
+                  if (activeCrate) viewCrate(activeCrate);
+                  else setResults(null);
+                }
+              }}
               placeholder="Search… e.g. bpm:120-128 key:8A artist:daft -live · OR groups"
               title="Grammar: bpm:120-128 (range), key:8A, artist:/title: (fuzzy), bare word = title or artist, - to exclude. Terms AND together; 'OR' (or '|') starts a new group, e.g. artist:daft OR artist:justice"
             />
@@ -308,8 +380,11 @@ export const Library = forwardRef<
           <button className="add-btn" onClick={lib.add} disabled={lib.busy}>
             {lib.busy ? "Adding…" : "+ Add tracks"}
           </button>
-          <button className="add-btn" onClick={loadNextQueued} disabled={queue.length === 0}>
+          <button className="add-btn" onClick={loadNextQueued} disabled={queueBusy || queue.length === 0}>
             {queue.length ? `Load next (${queue.length})` : "Queue empty"}
+          </button>
+          <button className="add-btn" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>
+            {expanded ? "Show decks" : "Expand library"}
           </button>
           <span className="mono tl-count">{filtered.length} tracks</span>
         </div>
@@ -322,7 +397,7 @@ export const Library = forwardRef<
               {queue.slice(0, 4).map((t) => t.title).join(" → ")}
               {queue.length > 4 ? ` +${queue.length - 4}` : ""}
             </span>
-            <button className="chip" onClick={loadNextQueued}>load next</button>
+            <button className="chip" disabled={queueBusy} onClick={loadNextQueued}>load next</button>
             <button className="chip" onClick={() => setQueue([])}>clear</button>
           </div>
         )}
@@ -338,14 +413,14 @@ export const Library = forwardRef<
           <span>#</span><span>TITLE</span><span>ARTIST</span><span>BPM</span><span>KEY</span><span>TIME</span><span>LOAD</span>
         </div>
 
-        <div className="tl-body">
+        <div className="tl-body" ref={viewport} onScroll={e => setTop(e.currentTarget.scrollTop)}>
+          <div aria-hidden="true" style={{ height: rows.before }} />
           {filtered.length === 0 ? (
             <div className="tl-empty">
-              Your library is empty — <strong>+ Add tracks</strong> to mount local files. Double-click
-              or use the A / B buttons to load a track onto a deck.
+              {results ? "No tracks in this view." : <>Choose <strong>+ Add tracks</strong> to add local files. Double-click a track to load the first empty deck.</>}
             </div>
           ) : (
-            filtered.map((t) => {
+            filtered.slice(rows.first, rows.last).map((t) => {
               const di = loadedPaths.findIndex((p) => p === t.path);
               const loadedAs = di >= 0 ? DECKS[di] : null;
               return (
@@ -358,9 +433,9 @@ export const Library = forwardRef<
                     e.dataTransfer.setData("application/x-compas-track", t.path);
                     e.dataTransfer.effectAllowed = "copy";
                   }}
-                  onDoubleClick={() => loadTrack(0, t.path).catch(() => {})}
-                  onContextMenu={(e) => { e.preventDefault(); lib.remove(t.path); }}
-                  title="Drag → deck · double-click → Deck A · right-click → remove"
+                  onDoubleClick={e => { if (!(e.target as Element).closest("button,input")) void loadEmpty(t); }}
+                  onContextMenu={(e) => { e.preventDefault(); setRemoving(t); }}
+                  title="Drag → deck · double-click → first empty deck · right-click → removal options"
                 >
                   <span className="tl-tag" style={loadedAs ? { color: loadedAs.color } : undefined}>
                     {loadedAs ? loadedAs.letter : "♪"}
@@ -404,7 +479,7 @@ export const Library = forwardRef<
                       <button
                         key={d.letter}
                         style={{ color: d.color, borderColor: `${d.color}66` }}
-                        onClick={() => loadTrack(i, t.path).catch(() => {})}
+                        onClick={() => void loadTrack(i, t.path)}
                         title={`Load onto Deck ${d.letter}`}
                       >
                         {d.letter}
@@ -445,8 +520,9 @@ export const Library = forwardRef<
               );
             })
           )}
+          <div aria-hidden="true" style={{ height: rows.after }} />
         </div>
       </div>
     </section>
   );
-});
+}));

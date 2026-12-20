@@ -3,8 +3,8 @@
 Static site for compas. No build step — plain HTML/CSS/JS.
 
 Pages:
-- `index.html` — landing page (hero, screenshot, features, download).
-- `manual.html` — full user manual (every function).
+- `index.html` — landing page (screenshot, features, download, sponsorship).
+- `manual.html` — user manual with a versioned feature guide.
 - `privacy.html` — privacy policy.
 
 ## Local preview
@@ -32,11 +32,19 @@ artifact and is ignored by Cloudflare Pages — harmless to leave, since it docu
 > Pages, set the Pages source to this folder and point a Cloudflare DNS record at GitHub Pages.
 
 ## Download buttons
-The three primary buttons link to `https://github.com/sergiogallegos/compas/releases/latest`.
+The three platform buttons default to `https://github.com/sergiogallegos/compas/releases/latest`.
 Once the release workflow publishes Windows (`.msi`/`.exe`), macOS (`.dmg`), and Linux
 (`.AppImage`/`.deb`/`.rpm`) artifacts as release assets, those links resolve to the latest build.
-A small script highlights the installer matching the visitor's OS.
+`downloads.js` highlights the matching desktop OS. Missing or ambiguous installers fall back to the release page. The GitHub Sponsors destination follows `.github/FUNDING.yml`.
+
+## Before deployment
+
+Run `node scripts/check-website.mjs` from the repository root. Check the manual version and
+privacy disclosures against the app. Keep upcoming features labeled as previews until the
+corresponding GitHub release is public. Follow [the release checklist](../docs/RELEASING.md).
 
 ## Assets
-`assets/logo.png` and `assets/screenshot.png` are copied from the app's `docs/assets/`. Regenerate
-the screenshot from the running app and re-copy when the UI changes.
+Run `npm --prefix apps/compas-dj/frontend run icons` from the repository root to refresh
+the web and README logos from the desktop SVG. The current screenshot shows an earlier beta.
+Use a clean library with redistributable tracks for replacement screenshots. Update both the
+hero image and social metadata when replacing the asset.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { DeckState } from "../hooks/useDeck";
-import { bandColor } from "../lib/ipc";
+import { bandColor, effectiveKey, type KeyNotation } from "../lib/ipc";
 
 const VW = 1368;
 const VH = 80;
@@ -12,6 +12,7 @@ const WHEEL_STEP = 0.85; // per wheel notch: <1 zooms in (fewer seconds visible)
 const CLICK_STEP = 0.7; // per Ctrl/⌘+click step
 
 interface Lane {
+  keyNotation: KeyNotation;
   state: DeckState;
   letter: string;
   color: string;
@@ -250,7 +251,7 @@ function WaveLane({ lane, view, zoomBy }: { lane: Lane; view: number; zoomBy: (f
       <div className="wf-label">
         <span className="wf-chip" style={{ color, background: `${color}1f`, borderColor: `${color}66` }}>{letter}</span>
         <span className="mono wf-bpm">
-          {meta && effBpm > 0 ? `${effBpm.toFixed(1)} · ${meta.key_camelot}` : "— · —"}
+          {meta && effBpm > 0 ? `${effBpm.toFixed(1)} · ${effectiveKey(meta, state.pitchShift, lane.keyNotation)}` : "— · —"}
         </span>
         <span className="wf-title">{meta ? `${meta.title} — ${meta.artist}` : "No track loaded"}</span>
         {streaming && <span className="wf-badge">STREAM · CONTROL-ONLY</span>}

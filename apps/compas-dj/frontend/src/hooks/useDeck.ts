@@ -256,6 +256,7 @@ export function useDeck(deck: number, dsp = true, clock?: { active: boolean; bpm
   }, [dsp, applyEcho, applyFlanger]);
   // Path of the loaded track + a once-per-load guard for recording a play.
   const pathRef = useRef<string | null>(null);
+  const revision = useRef(0);
   const playedRef = useRef(false);
   const quantizeRef = useRef(quantize);
   quantizeRef.current = quantize;
@@ -276,7 +277,10 @@ export function useDeck(deck: number, dsp = true, clock?: { active: boolean; bpm
     track(
       onDeckLoaded((e) => {
         if (e.deck !== deck) return;
+        const load = ++revision.current;
         setMeta(e);
+        setSyncLiveState(false);
+        setSyncInternalState(false);
         setFrame(0);
         frameRef.current = 0;
         setPlaying(false);
@@ -302,7 +306,7 @@ export function useDeck(deck: number, dsp = true, clock?: { active: boolean; bpm
           dbUpsertAnalysis(e).catch(() => {});
           dbTrackState(e.path)
             .then((st) => {
-              if (pathRef.current !== e.path) return; // a newer track loaded meanwhile
+              if (!active || revision.current !== load) return; // a newer track loaded meanwhile
               if (st.grid_offset_sec) {
                 setGridOffset(st.grid_offset_sec);
                 if ((e.beat_interval_sec ?? 0) > 0) {
@@ -341,9 +345,20 @@ export function useDeck(deck: number, dsp = true, clock?: { active: boolean; bpm
     track(
       onDeckPosition((e) => {
         if (e.deck !== deck) return;
+        if (!pathRef.current) return;
         setFrame(e.frame);
         frameRef.current = e.frame;
         setPlaying(e.playing);
+        setXfaderAssignState(e.assignment);
+        setSyncedState(e.synced);
+        if (e.synced) {
+          setSyncLiveState(false);
+          setSyncInternalState(false);
+        }
+        if (e.playing && dsp && !playedRef.current) {
+          playedRef.current = true;
+          dbRecordPlay(pathRef.current).catch(() => {});
+        }
         setLevel(e.level);
         setRate(e.rate ?? 0);
         setLatencySecs(e.latency_secs ?? 0);
@@ -369,13 +384,6 @@ export function useDeck(deck: number, dsp = true, clock?: { active: boolean; bpm
     // Per-track persistence is keyed by file path and only for local (DSP) decks.
     const path = meta?.path ?? null;
     const canPersist = dsp && !!path;
-    // Record a play once, the first time this loaded track starts.
-    const markPlayed = () => {
-      if (canPersist && !playedRef.current) {
-        playedRef.current = true;
-        dbRecordPlay(path as string).catch(swallow);
-      }
-    };
     // Beat-synced echo/flanger pushes are defined at component scope (they track the internal
     // clock via `fxBeatSec` and re-push on tempo change); alias them here for the setters below.
     const pushEcho = applyEcho;
@@ -418,19 +426,52 @@ export function useDeck(deck: number, dsp = true, clock?: { active: boolean; bpm
           setError(String(e));
         }
       },
-      eject: () => {
-        deckUnload(deck).catch(swallow);
-        setMeta(null);
+      eject: async () => {
+        try {
+          await deckUnload(deck);
+          revision.current++;
+          pathRef.current = null;
+          setLoading(false);
+          setMeta(null);
+          setFrame(0);
+          setLevel(0);
+          setSyncedState(false);
+          setPlaying(false);
+          setHotCues(Array(8).fill(null));
+          setError(null);
+        } catch (e) {
+          setLoading(false);
+          setError(String(e));
+        }
+      },
+      disconnect: () => {
         setPlaying(false);
+        setLoading(false);
+        setRate(0);
+        setLevel(0);
       },
-      togglePlay: () => {
-        if (!playing) markPlayed();
-        return (playing ? deckPause(deck) : deckPlay(deck)).catch(swallow);
+      recover: () => {
+        const path = pathRef.current;
+        revision.current++;
+        pathRef.current = null;
+        setMeta(null);
+        setLevel(0);
+        setPlaying(false);
+        setLoading(false);
+        setSyncedState(false);
+        setSyncLiveState(false);
+        setSyncInternalState(false);
+        setIsLeaderState(false);
+        setSyncModeState(0);
+        setCueModeState(0);
+        setEqState({ hi: 0, mid: 0, low: 0 });
+        setFilterState(0);
+        setGainState(1);
+        setXfaderAssignState(deck === 0 ? 0 : deck === 1 ? 2 : 1);
+        if (path) void loadTrack(deck, path);
       },
-      play: () => {
-        markPlayed();
-        return deckPlay(deck).catch(swallow);
-      },
+      togglePlay: () => (playing ? deckPause(deck) : deckPlay(deck)).catch(swallow),
+      play: () => deckPlay(deck).catch(swallow),
       pause: () => deckPause(deck).catch(swallow),
       cue: () => deckSeek(deck, 0).catch(swallow),
       seekFrac: (f: number) => {

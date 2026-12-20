@@ -1,7 +1,6 @@
 name: Release
 
-# Tag a version (e.g. `git tag v0.1.0 && git push --tags`) to build installers and
-# publish a draft GitHub Release with Windows, macOS, and Linux artifacts.
+# Only version tags can create a draft. Manual runs must also select a tag.
 on:
   push:
     tags: ["v*"]
@@ -12,6 +11,7 @@ permissions:
 
 jobs:
   release:
+    if: startsWith(github.ref, 'refs/tags/v')
     name: Build installers (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -23,9 +23,24 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: apps/compas-dj/frontend/package-lock.json
+
+      - name: Validate tag, release notes and website
+        id: notes
+        shell: bash
+        run: |
+          node scripts/check-versions.mjs "$GITHUB_REF_NAME"
+          node scripts/check-website.mjs
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          test -s "$notes"
+          {
+            echo 'body<<END_OF_NOTES'
+            cat "$notes"
+            echo
+            echo END_OF_NOTES
+          } >> "$GITHUB_OUTPUT"
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -55,6 +70,14 @@ jobs:
       - name: Install frontend deps
         working-directory: apps/compas-dj/frontend
         run: npm ci
+
+      - name: Test and build the frontend
+        working-directory: apps/compas-dj/frontend
+        run: npm test && npm run build
+        shell: bash
+
+      - name: Run engine and desktop tests
+        run: cargo test --workspace --locked
 
       - uses: tauri-apps/tauri-action@v0
         env:
@@ -87,6 +110,6 @@ jobs:
           projectPath: apps/compas-dj
           tagName: ${{ github.ref_name }}
           releaseName: "Compás DJ ${{ github.ref_name }}"
-          releaseBody: "See CHANGELOG.md for details."
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false

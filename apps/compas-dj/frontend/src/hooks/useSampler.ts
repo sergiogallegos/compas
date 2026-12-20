@@ -83,7 +83,11 @@ export function useSampler() {
     setSamplerGain(g).catch(() => {});
   }, []);
 
-  return { pads, gain, load, clear, trigger, stop, toggleLoop, setGain };
+  const reset = () => {
+    setPads(current => current.map(emptyPad));
+    setGainState(0.9);
+  };
+  return { pads, gain, load, clear, trigger, stop, toggleLoop, setGain, reset };
 }
 
 export type SamplerController = ReturnType<typeof useSampler>;

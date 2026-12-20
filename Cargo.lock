@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "compas-audio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "compas-core",
  "compas-dsp",
@@ -503,7 +503,7 @@ dependencies = [
 
 [[package]]
 name = "compas-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "compas-dj"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "compas-audio",
  "compas-core",
@@ -531,6 +531,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
  "zip",
@@ -538,7 +539,7 @@ dependencies = [
 
 [[package]]
 name = "compas-dsp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "rustfft",
@@ -546,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "compas-script"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "compas-core",
  "rquickjs",
@@ -555,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "compas-sources"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "compas-core",
  "symphonia",

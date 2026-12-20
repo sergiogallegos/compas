@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type DragEvent, type ReactElement } from "react";
 import type { DeckController, DeckState } from "../hooks/useDeck";
-import { bandColor, formatKey, loadTrack, transposeKey, type KeyNotation } from "../lib/ipc";
+import { bandColor, formatKey, loadTrack, effectiveKey, type KeyNotation } from "../lib/ipc";
 
 // drag-and-drop MIME carrying a track path from the library onto a deck
 const TRACK_DND = "application/x-compas-track";
@@ -270,14 +270,12 @@ export function Deck({
         <div className="deck-titles">
           <div className="deck-title display">{loading ? "Loading…" : meta ? meta.title : "—"}</div>
           <div className="deck-sub">
-            {loading ? "decoding & analyzing…" : meta ? meta.artist : "No track"}
+            {loading ? "Decoding and analyzing…" : state.error || (meta ? meta.artist : "Drop a library track here")}
           </div>
         </div>
         <div className="deck-header-actions">
-          {loading ? (
-            <button className="deck-load" disabled>Loading…</button>
-          ) : meta ? (
-            <button className="deck-load" onClick={actions.eject}>Eject</button>
+          {loading || meta ? (
+            <button className="deck-load" disabled={playing} title={playing ? "Pause to eject" : "Eject track"} onClick={actions.eject}>Eject</button>
           ) : (
             <button className="deck-load deck-load--primary" onClick={actions.load} style={{ borderColor: `${color}66`, color }}>
               Load…
@@ -299,8 +297,7 @@ export function Deck({
           <span className="overline">KEY</span>
           {(() => {
             if (!meta?.key_camelot) return <span className="mono tile-val" style={{ color }}>—</span>;
-            const shifted = transposeKey(meta.key_camelot, meta.key_name, state.pitchShift);
-            const eff = formatKey(shifted.camelot, shifted.name, keyNotation);
+            const eff = effectiveKey(meta, state.pitchShift, keyNotation);
             // When pitch-shifted the readout follows the shift; the tooltip shows the original
             // detected key it was transposed from (and by how much).
             const title =
@@ -637,7 +634,8 @@ export function Deck({
             value={dsp ? pct : 0}
             min={-8}
             max={8}
-            length={compact ? 88 : 130}
+            length={compact ? 80 : 122}
+            orientation={compact ? "horizontal" : "vertical"}
             center
             color={color}
             disabled={!dsp || !meta}

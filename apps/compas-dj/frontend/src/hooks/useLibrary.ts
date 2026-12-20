@@ -66,14 +66,10 @@ export function useLibrary() {
     }
   }, [refresh]);
 
-  const remove = useCallback(
-    (path: string) => {
-      dbRemoveTrack(path)
-        .then(refresh)
-        .catch(() => {});
-    },
-    [refresh],
-  );
+  const remove = useCallback(async (path: string) => {
+    await dbRemoveTrack(path);
+    refresh();
+  }, [refresh]);
 
   return { tracks, add, remove, busy, refresh };
 }

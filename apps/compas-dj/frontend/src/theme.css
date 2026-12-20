@@ -11,9 +11,9 @@
   --border-hairline: rgba(255, 255, 255, 0.08);
   --border-hairline-strong: rgba(255, 255, 255, 0.15);
   --text-primary: #eef0f3;
-  --text-secondary: #9498a2;
-  --text-tertiary: #686c76;
-  --text-disabled: #41444c;
+  --text-secondary: #acb2bf;
+  --text-tertiary: #898f9c;
+  --text-disabled: #545968;
 
   /* brand & semantic — electric blue accent (rgb triplet for alpha tints), amber cue */
   --accent: #18b4e8;

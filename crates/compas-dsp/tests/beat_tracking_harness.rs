@@ -1,5 +1,5 @@
 use compas_dsp::analysis::{
-    estimate_beatgrid, estimate_tempo, estimate_tempo_diagnostics, BeatGrid,
+    BeatGrid, estimate_beatgrid, estimate_tempo, estimate_tempo_diagnostics,
 };
 
 const SR: u32 = 44_100;

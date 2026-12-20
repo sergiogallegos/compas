@@ -6,6 +6,36 @@ Status legend: ✅ done · 🔨 in progress · ⬜ not started
 
 ---
 
+## 0.2.0 release
+
+- ✅ Rust 2024 workspace and Cargo resolver 3.
+
+- [Release notes](docs/releases/v0.2.0.md) and [launch checklist](docs/RELEASING.md).
+
+## DJ reliability and usability
+
+- ✅ Protected deck replacement, confirmed loads, recording finalization, isolated crate imports,
+  synchronized key labels and an expandable library view with bounded row rendering.
+- ✅ Regression coverage for reversed Auto Mix, slip reset, long WAV headers and four active
+  decks with key lock, FX and recording. Run the release stress test with
+  `cargo test --release -p compas-audio four_deck_recording_stress -- --nocapture`.
+- ⬜ Validate physical controller reconnect, PFL and booth routing, loss of the primary audio
+  interface, and extended sets on Windows and macOS. Record device, driver, buffer and xruns.
+
+### Live hardware acceptance
+
+Run each check on Windows and macOS with a disposable library and recording destination.
+Record the build, interface, controller, driver, sample rate, actual buffer size and any
+dropouts or unexpected state changes.
+
+| Check | Pass condition |
+| --- | --- |
+| Four decks at 48 kHz with key lock, FX and recording at 64, 128 and 256 frames where supported | No audible gaps or new xruns during each run. Note unsupported sizes separately. |
+| Cue one deck with its channel fader down, then change booth volume | The selected cue is audible in headphones only. Booth volume leaves master and recording levels unchanged. |
+| Disconnect and reconnect the controller while playing | Playback continues and each control produces a single action after reconnect. |
+| Disconnect the interface during recording, then restore it at a different supported sample rate | The recording result is visible. Available tracks return paused and resume at the correct pitch when started manually. |
+| Record over 3 h 7 min at 48 kHz stereo float32 | An RF64-capable reader opens the file and can seek to and play the final minute. |
+
 ## Phase 0 — Scaffold ✅ (this commit)
 
 - ✅ Cargo workspace + four engine crates (`compas-core`, `compas-dsp`, `compas-audio`,
@@ -74,9 +104,9 @@ Out of scope for P1: key-lock time-stretch, continuous sync engine, cue/loops, s
 ## Phase 3 — Auto-mix / intelligent transitions 🔨
 
 - ✅ Local↔local: beat-synced auto-transition (cue → sync → 16-beat crossfade + bass swap →
-  stop outgoing). AUTO (near track end) + MIX (now), via the frontend `useAutoMix` orchestrator.
+  stop outgoing). AUTO and MIX select a pair in React. Rust advances the fade in device frames.
 - 🔶 AutoDJ queue: the library can enqueue tracks and load the next queued item to an empty deck
-  (or deck B fallback). ⬜ Full unattended AUTO chaining and smarter planner UI: per-track in/out
+  after engine confirmation. An occupied deck is never the fallback. ⬜ Full unattended AUTO chaining and smarter planner UI: per-track in/out
   point selection, tempo ramps, EQ curves.
 - ⬜ Streaming decks: **position/metadata-timed** transitions only (no beat data; no PCM).
 
@@ -431,7 +461,6 @@ Status: ✅ have · 🔶 partial · ⬜ planned. The controller list lives in `d
 | `cpal` | audio I/O (WASAPI/CoreAudio/ALSA) | MIT/Apache-2.0 | ✅ |
 | `symphonia` | local decode (default) | **MPL-2.0** | ✅ permissive (file-level copyleft only) |
 | `rtrb` | lock-free SPSC rings | MIT/Apache-2.0 | ✅ |
-| `rubato` | resampling / varispeed | MIT | ✅ |
 | `rustfft` | offline FFT (analysis) | MIT/Apache-2.0 | ✅ |
 | `ffmpeg-next` (fallback only) | decode gap coverage | **LGPL/GPL** | ⚠️ dynamic-link, LGPL build, no GPL components, documented |
 | `keyring` (P2) | OS keychain for tokens | MIT/Apache-2.0 | ✅ |

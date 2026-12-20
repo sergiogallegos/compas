@@ -5,8 +5,8 @@
 //! [`compas_dsp::LiveTracker`], and publishes the result into a lock-free [`LiveBeatClock`] the UI
 //! polls. Nothing here runs on the audio callback.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use compas_dsp::LiveTracker;

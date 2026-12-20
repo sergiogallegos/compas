@@ -35,10 +35,10 @@ pub fn list_profiles(dir: &Path) -> Vec<ControllerProfile> {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) == Some("json") {
-            if let Ok(p) = load_profile(&path) {
-                out.push(p);
-            }
+        if path.extension().and_then(|e| e.to_str()) == Some("json")
+            && let Ok(p) = load_profile(&path)
+        {
+            out.push(p);
         }
     }
     out.sort_by_key(|p| p.name.to_lowercase());
@@ -274,21 +274,21 @@ fn run(app: AppHandle, rx: mpsc::Receiver<ControllerMsg>) {
                         updates.push(u);
                     } else if mapping.find(channel, inp).is_none() {
                         // No declarative binding owns this input — let the script handle it.
-                        if let Some(rt) = script.as_ref() {
-                            if let Ok(ups) = rt.on_midi(status, d1, d2) {
-                                for cu in ups {
-                                    // Script `engine.set` values are normalized by convention.
-                                    let norm = cu.value.clamp(0.0, 1.0);
-                                    let value = registry
-                                        .get_str(&cu.control)
-                                        .map(|s| s.behavior.from_normalized(norm))
-                                        .unwrap_or(norm);
-                                    current.insert(cu.control.clone(), norm);
-                                    updates.push(ControllerUpdateEvent {
-                                        control: cu.control,
-                                        value,
-                                    });
-                                }
+                        if let Some(rt) = script.as_ref()
+                            && let Ok(ups) = rt.on_midi(status, d1, d2)
+                        {
+                            for cu in ups {
+                                // Script `engine.set` values are normalized by convention.
+                                let norm = cu.value.clamp(0.0, 1.0);
+                                let value = registry
+                                    .get_str(&cu.control)
+                                    .map(|s| s.behavior.from_normalized(norm))
+                                    .unwrap_or(norm);
+                                current.insert(cu.control.clone(), norm);
+                                updates.push(ControllerUpdateEvent {
+                                    control: cu.control,
+                                    value,
+                                });
                             }
                         }
                     }

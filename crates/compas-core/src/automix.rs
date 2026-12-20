@@ -79,11 +79,7 @@ pub fn bpm_compat(a: f32, b: f32) -> f32 {
     } else {
         // Half/double-time can still beatmatch.
         let d2 = (b / (a * 2.0) - 1.0).abs().min((b * 2.0 / a - 1.0).abs());
-        if d2 <= 0.06 {
-            0.5
-        } else {
-            0.1
-        }
+        if d2 <= 0.06 { 0.5 } else { 0.1 }
     }
 }
 

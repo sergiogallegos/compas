@@ -2,7 +2,8 @@
 name = "compas-dj"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# Locked desktop dependencies (time, plist and serde_with) require Rust 1.88.
+rust-version = "1.88"
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
@@ -18,6 +19,7 @@ crate-type = ["lib", "cdylib", "staticlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+tempfile = "3"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"   # in-app auto-update against GitHub Releases (latest.json + signed payloads)

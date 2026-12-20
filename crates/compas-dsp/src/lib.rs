@@ -20,6 +20,6 @@ pub use fx::{Effect, FxChain, FxSlot};
 pub use live::{LiveEstimate, LiveTracker};
 
 pub use rt::{
-    meta_map, Biquad, BiquadCoeffs, Bitcrusher, Crossfader, Delay, Flanger, GainSmoother, LinkType,
-    Reverb, Synth, ThreeBandEq, TimeStretch, Waveform, XfaderMode,
+    Biquad, BiquadCoeffs, Bitcrusher, Crossfader, Delay, Flanger, GainSmoother, LinkType, Reverb,
+    Synth, ThreeBandEq, TimeStretch, Waveform, XfaderMode, meta_map,
 };

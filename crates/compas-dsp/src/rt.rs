@@ -293,6 +293,17 @@ impl Crossfader {
         self.gain.set_target(position.clamp(0.0, 1.0));
     }
 
+    /// Apply a pre-ramped A-to-B automation value, accounting for reverse. RT-SAFE.
+    pub fn automate(&mut self, blend: f32) {
+        self.set_position(if self.reverse { 1.0 - blend } else { blend });
+        self.gain.current = self.gain.target;
+    }
+
+    /// Physical fader target for the controller display. RT-SAFE.
+    pub fn position(&self) -> f32 {
+        self.gain.target
+    }
+
     /// Set the response law. RT-SAFE.
     #[inline(always)]
     pub fn set_mode(&mut self, mode: XfaderMode) {
@@ -986,23 +997,11 @@ impl TimeStretch {
             let pos = self.prev_pos + ((STRETCH_HOP + j) as f64) * base_ratio;
             self.template[j] = lerp_mono(samples, frames, pos);
         }
-        let span = 2 * STRETCH_SEARCH + STRETCH_HOP;
-        for i in 0..span {
+        for (i, sample) in self.cand_mono.iter_mut().enumerate() {
             let pos = anchor + ((i as f64) - STRETCH_SEARCH as f64) * base_ratio;
-            self.cand_mono[i] = lerp_mono(samples, frames, pos);
+            *sample = lerp_mono(samples, frames, pos);
         }
-        let mut best_o = STRETCH_SEARCH; // offset 0 (= anchor) by default
-        let mut best = f32::NEG_INFINITY;
-        for o in 0..=(2 * STRETCH_SEARCH) {
-            let mut acc = 0.0f32;
-            for j in 0..STRETCH_HOP {
-                acc += self.template[j] * self.cand_mono[o + j];
-            }
-            if acc > best {
-                best = acc;
-                best_o = o;
-            }
-        }
+        let best_o = best_offset(&self.template, &self.cand_mono);
         anchor + ((best_o as f64) - STRETCH_SEARCH as f64) * base_ratio
     }
 
@@ -1014,6 +1013,34 @@ impl TimeStretch {
             self.accum_r[k] += w * lerp_ch(samples, frames, sp, 1);
         }
     }
+}
+
+/// Score neighboring offsets together so the compiler can vectorize across candidates.
+/// Each sum retains the scalar accumulation order and ties prefer the earliest offset. RT-SAFE.
+fn best_offset(template: &[f32], candidates: &[f32]) -> usize {
+    const LANES: usize = 32;
+    let mut best = f32::NEG_INFINITY;
+    let mut offset = STRETCH_SEARCH;
+    for start in (0..2 * STRETCH_SEARCH).step_by(LANES) {
+        let mut scores = [0f32; LANES];
+        for (&sample, window) in template.iter().zip(candidates[start..].windows(LANES)) {
+            for (sum, &candidate) in scores.iter_mut().zip(window) {
+                *sum += sample * candidate;
+            }
+        }
+        for (lane, score) in scores.into_iter().enumerate() {
+            if score > best {
+                best = score;
+                offset = start + lane;
+            }
+        }
+    }
+    let last = 2 * STRETCH_SEARCH;
+    let score = template
+        .iter()
+        .zip(&candidates[last..])
+        .fold(0f32, |sum, (a, b)| sum + a * b);
+    if score > best { last } else { offset }
 }
 
 impl Default for TimeStretch {
@@ -1616,6 +1643,35 @@ mod tests {
         xs.windows(2)
             .filter(|w| w[0].signum() != w[1].signum() && w[0] != 0.0)
             .count()
+    }
+
+    #[test]
+    fn batched_search_matches_scalar_including_ties_and_last_offset() {
+        let mut seed = 23u32;
+        let mut noise = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed as i32) as f32 / i32::MAX as f32
+        };
+        let candidates: Vec<_> = (0..2 * STRETCH_SEARCH + STRETCH_HOP)
+            .map(|_| noise())
+            .collect();
+        for i in [0, 31, 32, 375, 2 * STRETCH_SEARCH] {
+            let template = &candidates[i..i + STRETCH_HOP];
+            let mut expected = 0;
+            let mut best = f32::NEG_INFINITY;
+            for (offset, window) in candidates.windows(STRETCH_HOP).enumerate() {
+                let score = template
+                    .iter()
+                    .zip(window)
+                    .fold(0f32, |sum, (a, b)| sum + a * b);
+                if score > best {
+                    best = score;
+                    expected = offset;
+                }
+            }
+            assert_eq!(best_offset(template, &candidates), expected);
+        }
+        assert_eq!(best_offset(&[0.; STRETCH_HOP], &candidates), 0);
     }
 
     #[test]

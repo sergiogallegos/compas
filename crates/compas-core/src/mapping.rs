@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::control::{soft_takeover_ok, ControlId, Registry};
+use crate::control::{ControlId, Registry, soft_takeover_ok};
 
 /// A physical control input on a controller (MIDI note/CC, or a raw HID report byte).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,12 +181,14 @@ mod tests {
     fn unmatched_input_or_unknown_control_is_none() {
         let reg = Registry::defaults(4);
         let m = mapping();
-        assert!(m
-            .resolve(&reg, 0, InputKind::Cc { cc: 99 }, 64, 0.0, 0.03)
-            .is_none());
-        assert!(m
-            .resolve(&reg, 5, InputKind::Cc { cc: 7 }, 64, 0.0, 0.03)
-            .is_none());
+        assert!(
+            m.resolve(&reg, 0, InputKind::Cc { cc: 99 }, 64, 0.0, 0.03)
+                .is_none()
+        );
+        assert!(
+            m.resolve(&reg, 5, InputKind::Cc { cc: 7 }, 64, 0.0, 0.03)
+                .is_none()
+        );
     }
 
     #[test]
@@ -194,9 +196,10 @@ mod tests {
         let reg = Registry::defaults(4);
         let m = mapping();
         // Crossfader currently at 0.0; incoming knob at MIDI 127 (norm 1.0) is far → blocked.
-        assert!(m
-            .resolve(&reg, 0, InputKind::Cc { cc: 10 }, 127, 0.0, 0.03)
-            .is_none());
+        assert!(
+            m.resolve(&reg, 0, InputKind::Cc { cc: 10 }, 127, 0.0, 0.03)
+                .is_none()
+        );
         // Knob near the current value → picked up.
         let u = m.resolve(&reg, 0, InputKind::Cc { cc: 10 }, 1, 0.0, 0.03);
         assert!(u.is_some());

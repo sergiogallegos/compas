@@ -5,6 +5,33 @@ All notable changes to compas are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-20
+
+[Release notes](docs/releases/v0.2.0.md)
+
+### Added
+
+- Key Shift, Key Sync, musical or Camelot notation and automatic analysis on import.
+- Two- and four-deck layouts, independent channel trim and waveform scrubbing.
+- Crate packages with audio, controller profile packs and diagnostic ZIP export.
+
+### Build
+
+- Migrated all six crates to Rust 2024 and Cargo resolver 3. Engine builds require Rust 1.85+ and the desktop app requires 1.88+.
+- Unified desktop icons and web logos. Release builds validate the tag and run the full workspace tests.
+
+### DJ reliability and interface
+
+- Protected playing decks against replacement, ordered concurrent loads and fixed stale loop-roll state.
+- Moved automatic fades and bass swaps onto the audio clock, including reverse operation.
+- Staged recording and package writes, added RF64 finalization and made failed imports roll back.
+- Added removal confirmation and crate-only removal, expandable library browsing, four-channel
+  mixer strips, synchronized key labels and clearer deck controls.
+- Batched key-lock correlation work and added desktop, frontend and four-deck stress tests.
+- Refreshed the static site, manual and sponsorship links.
+
+## [0.1.0] — 2026-06-24
+
 ### Removed
 - **Stem separation (Demucs/htdemucs) removed entirely.** The upstream Demucs project is archived
   and the project is dropping AI for now, so the whole feature was deleted: the `compas-stems`

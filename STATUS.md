@@ -1,20 +1,32 @@
-# compas — status & resume point
+# Compás DJ project status
 
-> Checkpoint for picking work back up. Last updated: 2026-06-24 (v0.2.0 feature session — Key
-> Shift/Sync, KEY-follows-shift, and the **Package/export tools** build-out; see the "Resume here
-> (2026-06-24)" section just below). **Everything is committed AND pushed to `origin/main`** (through
-> `95e5c48`). See `ROADMAP.md` for the full plan + **competitive feature backlog**, `CHANGELOG.md`
-> for history, `AGENTS.md` for conventions.
->
-> **▶ NEXT SESSION — resume here.** Package/export tools are 3-of-4 done (crate export `.json`/`.zip`,
-> controller profile packs, diagnostics bundle). **The one remaining sub-part is backup/restore** — a
-> full library package (DB + watched-folder list + controller profiles + settings; audio optional) to
-> snapshot and restore an install. Build it as the next slice (reuse `export::write_single_entry_zip`
-> / the zip read path; `ROADMAP.md` Tier 3). **Then: the big open item is a LIVE in-app pass** — none
-> of this session's work (Key Shift/Sync, KEY-follows-shift, and all four export sub-parts) has been
-> exercised in a running `tauri dev`; only unit-tested + tsc/vite/clippy/fmt clean. Verify by ear +
-> eye before calling v0.2.0 done.
->
+## 0.2.0 release · 20 December 2026
+
+The previous release is v0.1.0. Version 0.2.0 uses Rust 2024 and includes harmonic mixing, portable crates,
+controller packs, diagnostic exports, reliability fixes and a revised two- and four-deck desk.
+See [release notes](docs/releases/v0.2.0.md) and [release checks](docs/RELEASING.md).
+
+### Local verification
+
+- The Apple Silicon release build reports 0.2.0 and includes the Mac icon and five controller profiles.
+  The local preview ZIP passed integrity and checksum checks. Updater artifacts were disabled for this build.
+- Rust workspace tests passed (182 active, two ignored). Formatting and Clippy passed.
+  Cargo warned about a documentation-only dependency in compas-script.
+- A clean frontend install passed three tests, TypeScript and Vite. The main JS bundle exceeds
+  Vite’s 500 kB advisory threshold. Website, logo, version and mismatched-tag checks passed.
+- Four-deck render p99 at 48 kHz before migration was 609/603/640 µs at 64/128/256 frames.
+  Five isolated Rust 2024 runs gave medians of 614/628/668 µs. A run during workspace tests
+  hit 1,706 µs at 64 frames, exceeding its 1,333 µs budget. This synthetic check excludes the
+  device and disk writer. Use larger buffers under load and test hardware before performance.
+- Local macOS debug desk checks covered fixture tracks and compact layouts. The website still
+  shows the earlier beta screenshot. Browser layout checks remain pending.
+
+Manual checks still needed include cross-platform upgrades, controllers and audio interfaces. Full library backup and restore remains future work.
+
+## Historical development notes
+
+The entries below describe earlier builds. Use the checklist above for current release instructions.
+
 > **⚠ STEM SEPARATION REMOVED (2026-06-24).** The Demucs/htdemucs AI stem-separation feature was
 > deleted entirely — the upstream Demucs project is archived and we're dropping AI for now. Gone:
 > the `compas-stems` crate, the `stems` cargo feature, `ureq`/`sha2`/`ort`/onnxruntime deps, all

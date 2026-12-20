@@ -7,9 +7,8 @@
 //! A telemetry thread samples lock-free deck position/state and emits it at UI rate.
 
 use std::fs::File;
-use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -18,9 +17,11 @@ mod controllers;
 mod db;
 mod export;
 mod hid;
+mod recording;
+mod tracks;
 
 use compas_audio::{
-    compute_peaks, AudioCommand, AudioEngine, DeckBuffer, DeckTelemetry, EngineConfig, FilterMode,
+    AudioCommand, AudioEngine, DeckBuffer, DeckTelemetry, EngineConfig, FilterMode, compute_peaks,
 };
 use midir::{MidiInput, MidiInputConnection};
 use notify::Watcher;
@@ -173,15 +174,7 @@ enum EngineMsg {
         active: bool,
         speed: f64,
     },
-    Load {
-        deck: usize,
-        buffer: Arc<DeckBuffer>,
-        beat_offset: f64,
-        beat_interval: f64,
-    },
-    Unload {
-        deck: usize,
-    },
+    Checked(AudioCommand, Sender<Result<(), String>>),
     Beatgrid {
         deck: usize,
         offset: f64,
@@ -191,10 +184,6 @@ enum EngineMsg {
         deck: usize,
         master: Option<usize>,
     },
-    StartRecording {
-        sink: Producer<f32>,
-    },
-    StopRecording,
     DeckCue {
         deck: usize,
         active: bool,
@@ -270,11 +259,19 @@ struct EngineHandle {
     tx: Sender<EngineMsg>,
     telemetry: Arc<DeckTelemetry>,
     audio: Arc<AudioRuntimeStatus>,
-    /// True while a master recording is in progress (guards against double-start).
-    recording: AtomicBool,
+    tracks: [tracks::Slot; compas_audio::NUM_DECKS],
+    recording: recording::Recorder,
 }
 
 impl EngineHandle {
+    // Only used on blocking workers. The reply comes from the stream owner, never the callback.
+    fn enqueue(&self, cmd: AudioCommand) -> Result<(), String> {
+        let (tx, rx) = channel();
+        self.send(EngineMsg::Checked(cmd, tx))?;
+        rx.recv()
+            .map_err(|_| "Audio engine unavailable".to_string())?
+    }
+
     fn send(&self, msg: EngineMsg) -> Result<(), String> {
         self.tx.send(msg).map_err(|e| e.to_string())
     }
@@ -300,9 +297,9 @@ impl AudioRuntimeStatus {
     }
 
     fn mark_online(&self, sample_rate: u32) {
-        self.online.store(true, Ordering::Relaxed);
+        self.sample_rate.store(sample_rate, Ordering::Release);
         self.restarting.store(false, Ordering::Relaxed);
-        self.sample_rate.store(sample_rate, Ordering::Relaxed);
+        self.online.store(true, Ordering::Release);
         if let Ok(mut last) = self.last_error.lock() {
             *last = None;
         }
@@ -310,11 +307,13 @@ impl AudioRuntimeStatus {
 
     fn mark_restarting(&self) {
         self.online.store(false, Ordering::Relaxed);
+        self.sample_rate.store(0, Ordering::Relaxed);
         self.restarting.store(true, Ordering::Relaxed);
     }
 
     fn mark_error(&self, message: String) {
         self.online.store(false, Ordering::Relaxed);
+        self.sample_rate.store(0, Ordering::Relaxed);
         self.restarting.store(false, Ordering::Relaxed);
         if let Ok(mut last) = self.last_error.lock() {
             *last = Some(message);
@@ -378,16 +377,17 @@ fn spawn_engine() -> EngineHandle {
             let mut next_retry = Instant::now() + Duration::from_secs(2);
 
             loop {
-                if let Some(active) = engine.as_ref() {
-                    if active.stream_failed() {
-                        let msg = active
-                            .last_stream_error()
-                            .unwrap_or_else(|| "audio stream error".to_string());
-                        tracing::warn!("audio stream unhealthy; restarting: {msg}");
-                        audio_for_thread.mark_error(msg);
-                        engine = None;
-                        next_retry = Instant::now();
-                    }
+                if let Some(active) = engine.as_ref()
+                    && active.stream_failed()
+                {
+                    let msg = active
+                        .last_stream_error()
+                        .unwrap_or_else(|| "audio stream error".to_string());
+                    tracing::warn!("audio stream unhealthy; restarting: {msg}");
+                    audio_for_thread.mark_error(msg);
+                    engine = None;
+                    telemetry_for_thread.invalidate_tracks();
+                    next_retry = Instant::now();
                 }
 
                 if engine.is_none() && Instant::now() >= next_retry {
@@ -397,16 +397,24 @@ fn spawn_engine() -> EngineHandle {
 
                 let msg = match rx.recv_timeout(Duration::from_millis(250)) {
                     Ok(msg) => msg,
-                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Timeout) => {
+                        if let Some(engine) = engine.as_mut() {
+                            engine.drain_reclaimed();
+                        }
+                        continue;
+                    }
                     Err(RecvTimeoutError::Disconnected) => break,
                 };
 
-                if engine.is_none() {
+                if engine.is_none() && !matches!(msg, EngineMsg::Checked(..)) {
                     engine = start_engine(true);
                     next_retry = Instant::now() + Duration::from_secs(2);
                 }
 
                 let Some(engine) = engine.as_mut() else {
+                    if let EngineMsg::Checked(_, reply) = msg {
+                        let _ = reply.send(Err("Audio output is offline.".into()));
+                    }
                     tracing::warn!("dropped audio command while output device is offline");
                     continue;
                 };
@@ -574,18 +582,10 @@ fn spawn_engine() -> EngineHandle {
                         active,
                         speed,
                     },
-                    EngineMsg::Load {
-                        deck,
-                        buffer,
-                        beat_offset,
-                        beat_interval,
-                    } => AudioCommand::LoadDeck {
-                        deck,
-                        buffer,
-                        beat_offset,
-                        beat_interval,
-                    },
-                    EngineMsg::Unload { deck } => AudioCommand::UnloadDeck { deck },
+                    EngineMsg::Checked(cmd, reply) => {
+                        let _ = reply.send(engine.send(cmd).map_err(|e| e.to_string()));
+                        continue;
+                    }
                     EngineMsg::Beatgrid {
                         deck,
                         offset,
@@ -598,8 +598,6 @@ fn spawn_engine() -> EngineHandle {
                     EngineMsg::DeckSync { deck, master } => {
                         AudioCommand::SetDeckSync { deck, master }
                     }
-                    EngineMsg::StartRecording { sink } => AudioCommand::StartRecording { sink },
-                    EngineMsg::StopRecording => AudioCommand::StopRecording,
                     EngineMsg::DeckCue { deck, active } => {
                         AudioCommand::SetDeckCue { deck, active }
                     }
@@ -657,7 +655,8 @@ fn spawn_engine() -> EngineHandle {
         tx,
         telemetry,
         audio,
-        recording: AtomicBool::new(false),
+        recording: Default::default(),
+        tracks: Default::default(),
     }
 }
 
@@ -693,6 +692,8 @@ struct DeckLoadedEvent {
 
 #[derive(Serialize, Clone)]
 struct DeckPositionEvent {
+    assignment: u8,
+    synced: bool,
     deck: usize,
     frame: f64,
     playing: bool,
@@ -706,6 +707,8 @@ struct DeckPositionEvent {
 
 #[derive(Serialize, Clone)]
 struct MasterMeterEvent {
+    crossfader: f32,
+    transitioning: bool,
     l: f32,
     r: f32,
 }
@@ -749,6 +752,7 @@ struct EngineStatus {
     cue_prime_latency_secs: f64,
     booth_device_latency_secs: f64,
     booth_prime_latency_secs: f64,
+    recording: bool,
     decks: Vec<DeckStatus>,
 }
 
@@ -798,7 +802,7 @@ fn engine_status_snapshot(
     booth: &BoothState,
 ) -> EngineStatus {
     let sample_rate = state.audio.sample_rate.load(Ordering::Relaxed);
-    let decks = (0..2)
+    let decks = (0..compas_audio::NUM_DECKS)
         .map(|deck| DeckStatus {
             deck,
             loaded: state.telemetry.is_loaded(deck),
@@ -808,6 +812,7 @@ fn engine_status_snapshot(
         .collect();
     EngineStatus {
         sample_rate,
+        recording: state.recording.busy(),
         audio_online: state.audio.online.load(Ordering::Relaxed),
         audio_restarting: state.audio.restarting.load(Ordering::Relaxed),
         audio_restarts: state.audio.restarts.load(Ordering::Relaxed),
@@ -918,83 +923,6 @@ fn export_diagnostics(
     let file = File::create(&dest_path).map_err(|e| e.to_string())?;
     export::write_single_entry_zip(file, "diagnostics.json", json.as_bytes())
         .map_err(|e| e.to_string())
-}
-
-/// Decode + analyze a file on a worker thread, then install it on `deck` and emit
-/// `deck:loaded` (or `deck:error`). Returns immediately.
-#[tauri::command]
-fn load_track(app: AppHandle, state: State<'_, EngineHandle>, deck: usize, path: String) {
-    let tx = state.tx.clone();
-    // Tell the UI immediately so it can show a loading state during decode + analysis.
-    let _ = app.emit(
-        "deck:loading",
-        DeckLoadingEvent {
-            deck,
-            path: path.clone(),
-        },
-    );
-    thread::spawn(move || {
-        let (buffer, metadata) = match compas_sources::decode_full(&path) {
-            Ok(v) => v,
-            Err(e) => {
-                let _ = app.emit(
-                    "deck:error",
-                    DeckErrorEvent {
-                        deck,
-                        message: format!("decode failed: {e}"),
-                    },
-                );
-                return;
-            }
-        };
-
-        let peaks = compute_peaks(&buffer.samples, WAVEFORM_BIN_FRAMES);
-        let band_peaks = compas_dsp::analysis::band_peaks(
-            &buffer.samples,
-            buffer.source_rate,
-            WAVEFORM_BIN_FRAMES,
-        );
-        let (grid, key) = analyze_track(&buffer);
-        let replay_gain = compas_dsp::analysis::replaygain_linear(&buffer.samples);
-
-        let _ = app.emit(
-            "deck:loaded",
-            DeckLoadedEvent {
-                deck,
-                path: metadata.provider_id.clone(),
-                title: metadata.title.clone(),
-                artist: metadata.artist.clone(),
-                duration_ms: buffer.duration_ms(),
-                source_rate: buffer.source_rate,
-                frames: buffer.frames(),
-                bpm: grid.bpm,
-                bpm_confidence: grid.confidence,
-                first_beat_sec: grid.first_beat_sec,
-                beat_interval_sec: grid.beat_interval_sec,
-                key_camelot: key.camelot,
-                key_name: key.name,
-                peaks,
-                band_peaks,
-                replay_gain,
-            },
-        );
-
-        // Beatgrid → source frames for the engine's sync PLL.
-        let sr = buffer.source_rate as f64;
-        let beat_offset = grid.first_beat_sec as f64 * sr;
-        let beat_interval = grid.beat_interval_sec as f64 * sr;
-        let _ = tx.send(EngineMsg::Load {
-            deck,
-            buffer: Arc::new(buffer),
-            beat_offset,
-            beat_interval,
-        });
-        // Apply loudness normalization right after the load resets the deck's gain to neutral.
-        let _ = tx.send(EngineMsg::SetDeckReplayGain {
-            deck,
-            gain: replay_gain,
-        });
-    });
 }
 
 /// Downmix to mono (capped to [`ANALYSIS_MAX_SECS`]) and estimate beatgrid + key.
@@ -1193,15 +1121,14 @@ fn add_watch_folder(
 ) -> Result<usize, String> {
     with_db(&db, |c| db::add_watch_folder(c, &path))?;
     // Begin live-watching the new root (best-effort; the scan below still runs regardless).
-    if let Ok(mut guard) = watch.watcher.lock() {
-        if let Some(w) = guard.as_mut() {
-            if let Err(e) = w.watch(
-                std::path::Path::new(&path),
-                notify::RecursiveMode::Recursive,
-            ) {
-                tracing::warn!("watch {path}: {e}");
-            }
-        }
+    if let Ok(mut guard) = watch.watcher.lock()
+        && let Some(w) = guard.as_mut()
+        && let Err(e) = w.watch(
+            std::path::Path::new(&path),
+            notify::RecursiveMode::Recursive,
+        )
+    {
+        tracing::warn!("watch {path}: {e}");
     }
     let n = scan_folder(&db, std::path::Path::new(&path), 0);
     if n > 0 {
@@ -1218,10 +1145,10 @@ fn remove_watch_folder(
     path: String,
 ) -> Result<(), String> {
     with_db(&db, |c| db::remove_watch_folder(c, &path))?;
-    if let Ok(mut guard) = watch.watcher.lock() {
-        if let Some(w) = guard.as_mut() {
-            let _ = w.unwatch(std::path::Path::new(&path));
-        }
+    if let Ok(mut guard) = watch.watcher.lock()
+        && let Some(w) = guard.as_mut()
+    {
+        let _ = w.unwatch(std::path::Path::new(&path));
     }
     Ok(())
 }
@@ -1245,10 +1172,10 @@ fn init_folder_watch(handle: &AppHandle) {
     let mut watcher =
         match notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
             // Skip pure access events; any real change wakes the debounced rescan.
-            if let Ok(ev) = &res {
-                if matches!(ev.kind, notify::EventKind::Access(_)) {
-                    return;
-                }
+            if let Ok(ev) = &res
+                && matches!(ev.kind, notify::EventKind::Access(_))
+            {
+                return;
             }
             let _ = tx.send(res);
         }) {
@@ -1282,26 +1209,28 @@ fn spawn_folder_watch(
 ) {
     /// Quiet gap after the last event before a rescan fires.
     const DEBOUNCE: Duration = Duration::from_millis(800);
-    thread::spawn(move || loop {
-        // Block until something changes; bail out when the sender is dropped.
-        if rx.recv().is_err() {
-            return;
-        }
-        // Wait for the burst to settle before scanning.
+    thread::spawn(move || {
         loop {
-            match rx.recv_timeout(DEBOUNCE) {
-                Ok(_) => continue,
-                Err(RecvTimeoutError::Timeout) => break,
-                Err(RecvTimeoutError::Disconnected) => return,
+            // Block until something changes; bail out when the sender is dropped.
+            if rx.recv().is_err() {
+                return;
             }
-        }
-        let total = {
-            let db = handle.state::<db::Db>();
-            rescan_all_watch_folders(&db)
-        };
-        if total > 0 {
-            let _ = handle.emit("library:changed", ());
-            kick_analysis(&handle);
+            // Wait for the burst to settle before scanning.
+            loop {
+                match rx.recv_timeout(DEBOUNCE) {
+                    Ok(_) => continue,
+                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            let total = {
+                let db = handle.state::<db::Db>();
+                rescan_all_watch_folders(&db)
+            };
+            if total > 0 {
+                let _ = handle.emit("library:changed", ());
+                kick_analysis(&handle);
+            }
         }
     });
 }
@@ -1529,19 +1458,12 @@ fn import_crate(
             .path()
             .app_data_dir()
             .map_err(|e| e.to_string())?
-            .join("imported")
-            .join(export::sanitize_component(&manifest.name));
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        for t in &mut manifest.tracks {
-            let Some(file) = &t.file else { continue };
-            let Some(bytes) = audio.get(file) else {
-                continue;
-            };
-            let dest = dir.join(file);
-            std::fs::write(&dest, bytes).map_err(|e| e.to_string())?;
-            t.path = dest.to_string_lossy().to_string();
-        }
-        with_db(&db, |c| export::apply_manifest(c, &manifest, true))
+            .join("imported");
+        let staging =
+            export::stage_audio(&dir, &mut manifest, &audio).map_err(|e| e.to_string())?;
+        let summary = with_db(&db, |c| export::apply_manifest(c, &manifest, true))?;
+        let _ = staging.keep();
+        Ok(summary)
     } else {
         let json = std::fs::read_to_string(&src_path).map_err(|e| e.to_string())?;
         let manifest = export::from_json(&json).map_err(|e| e.to_string())?;
@@ -1596,11 +1518,6 @@ fn deck_pause(state: State<'_, EngineHandle>, deck: usize) -> Result<(), String>
 #[tauri::command]
 fn deck_seek(state: State<'_, EngineHandle>, deck: usize, frame: f64) -> Result<(), String> {
     state.send(EngineMsg::DeckSeek { deck, frame })
-}
-
-#[tauri::command]
-fn deck_unload(state: State<'_, EngineHandle>, deck: usize) -> Result<(), String> {
-    state.send(EngineMsg::Unload { deck })
 }
 
 #[tauri::command]
@@ -1846,6 +1763,16 @@ fn set_deck_crusher(
 }
 
 #[tauri::command]
+async fn auto_mix(app: AppHandle, from: usize, to: usize) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<EngineHandle>()
+            .enqueue(AudioCommand::AutoMix { from, to })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn set_crossfader(state: State<'_, EngineHandle>, value: f32) -> Result<(), String> {
     state.send(EngineMsg::SetCrossfader(value))
 }
@@ -1941,125 +1868,6 @@ fn set_deck_fx_macro(
 #[tauri::command]
 fn set_master_gain(state: State<'_, EngineHandle>, value: f32) -> Result<(), String> {
     state.send(EngineMsg::SetMasterGain(value))
-}
-
-// ----------------------------------------------------------------------------------
-// Master recording (audio thread taps master → ring → this writer thread → WAV)
-// ----------------------------------------------------------------------------------
-
-/// Recording ring capacity (f32 samples) — ~5 s of stereo @ 48 kHz, ample slack for the
-/// writer thread's scheduling so the audio thread never has to drop frames.
-const RECORD_RING_CAPACITY: usize = 1 << 19;
-
-#[tauri::command]
-fn start_recording(state: State<'_, EngineHandle>, path: String) -> Result<(), String> {
-    if state.recording.swap(true, Ordering::SeqCst) {
-        return Err("already recording".into());
-    }
-    let file = match File::create(&path) {
-        Ok(f) => f,
-        Err(e) => {
-            state.recording.store(false, Ordering::SeqCst);
-            return Err(format!("could not create file: {e}"));
-        }
-    };
-    let (producer, consumer) = RingBuffer::<f32>::new(RECORD_RING_CAPACITY);
-    let sample_rate = state.audio.sample_rate.load(Ordering::Relaxed);
-    if sample_rate == 0 {
-        state.recording.store(false, Ordering::SeqCst);
-        return Err("audio output is offline; cannot start recording".into());
-    }
-    spawn_wav_writer(consumer, file, sample_rate);
-    if let Err(e) = state.send(EngineMsg::StartRecording { sink: producer }) {
-        state.recording.store(false, Ordering::SeqCst);
-        return Err(e);
-    }
-    tracing::info!("recording started → {path}");
-    Ok(())
-}
-
-#[tauri::command]
-fn stop_recording(state: State<'_, EngineHandle>) -> Result<(), String> {
-    state.recording.store(false, Ordering::SeqCst);
-    state.send(EngineMsg::StopRecording)
-}
-
-/// Stream f32 master samples from `consumer` into a 32-bit-float stereo WAV, finalizing the
-/// RIFF/data chunk sizes once the producer is dropped (StopRecording). Dedicated thread; it
-/// never touches the audio thread.
-fn spawn_wav_writer(mut consumer: Consumer<f32>, file: File, sample_rate: u32) {
-    thread::spawn(move || {
-        let mut w = BufWriter::new(file);
-        if let Err(e) = write_wav_header(&mut w, sample_rate) {
-            tracing::error!("recording: WAV header write failed: {e}");
-            return;
-        }
-        let mut data_bytes: u32 = 0;
-        loop {
-            match drain_into(&mut consumer, &mut w) {
-                Ok(n) => data_bytes = data_bytes.saturating_add(n),
-                Err(e) => {
-                    tracing::error!("recording: write error: {e}");
-                    return;
-                }
-            }
-            if consumer.is_abandoned() {
-                // Final drain of anything pushed just before the producer dropped.
-                if let Ok(n) = drain_into(&mut consumer, &mut w) {
-                    data_bytes = data_bytes.saturating_add(n);
-                }
-                break;
-            }
-            thread::sleep(Duration::from_millis(8));
-        }
-        match finalize_wav(w, data_bytes) {
-            Ok(()) => tracing::info!("recording: saved ({data_bytes} bytes of audio)"),
-            Err(e) => tracing::error!("recording: finalize failed: {e}"),
-        }
-    });
-}
-
-/// Pop all available samples and write them as little-endian f32. Returns bytes written.
-fn drain_into<W: Write>(consumer: &mut Consumer<f32>, w: &mut W) -> std::io::Result<u32> {
-    let mut n = 0u32;
-    while let Ok(s) = consumer.pop() {
-        w.write_all(&s.to_le_bytes())?;
-        n = n.saturating_add(4);
-    }
-    Ok(n)
-}
-
-/// Write a 32-bit-float stereo WAV header with placeholder sizes (patched in `finalize_wav`).
-fn write_wav_header(w: &mut impl Write, sample_rate: u32) -> std::io::Result<()> {
-    let channels: u16 = 2;
-    let bits: u16 = 32;
-    let block_align = channels * (bits / 8);
-    let byte_rate = sample_rate * block_align as u32;
-    w.write_all(b"RIFF")?;
-    w.write_all(&0u32.to_le_bytes())?; // RIFF chunk size — patched at finalize
-    w.write_all(b"WAVE")?;
-    w.write_all(b"fmt ")?;
-    w.write_all(&16u32.to_le_bytes())?; // fmt chunk size
-    w.write_all(&3u16.to_le_bytes())?; // format = 3 (IEEE float)
-    w.write_all(&channels.to_le_bytes())?;
-    w.write_all(&sample_rate.to_le_bytes())?;
-    w.write_all(&byte_rate.to_le_bytes())?;
-    w.write_all(&block_align.to_le_bytes())?;
-    w.write_all(&bits.to_le_bytes())?;
-    w.write_all(b"data")?;
-    w.write_all(&0u32.to_le_bytes())?; // data chunk size — patched at finalize
-    Ok(())
-}
-
-/// Patch the RIFF and data chunk sizes now that the total byte count is known.
-fn finalize_wav(w: BufWriter<File>, data_bytes: u32) -> std::io::Result<()> {
-    let mut file = w.into_inner().map_err(|e| e.into_error())?;
-    file.seek(SeekFrom::Start(4))?;
-    file.write_all(&36u32.saturating_add(data_bytes).to_le_bytes())?;
-    file.seek(SeekFrom::Start(40))?;
-    file.write_all(&data_bytes.to_le_bytes())?;
-    file.flush()?;
-    Ok(())
 }
 
 // ----------------------------------------------------------------------------------
@@ -2799,11 +2607,14 @@ fn spawn_telemetry(app: AppHandle, telemetry: Arc<DeckTelemetry>) {
     thread::spawn(move || {
         let period = Duration::from_millis(1000 / TELEMETRY_HZ);
         loop {
-            for deck in 0..4 {
+            for deck in 0..compas_audio::NUM_DECKS {
                 if telemetry.is_loaded(deck) {
+                    let (assignment, synced) = telemetry.routing(deck);
                     let _ = app.emit(
                         "deck:position",
                         DeckPositionEvent {
+                            assignment,
+                            synced,
                             deck,
                             frame: telemetry.playhead_frames(deck),
                             playing: telemetry.is_playing(deck),
@@ -2815,7 +2626,16 @@ fn spawn_telemetry(app: AppHandle, telemetry: Arc<DeckTelemetry>) {
                 }
             }
             let (l, r) = telemetry.master_level();
-            let _ = app.emit("master:level", MasterMeterEvent { l, r });
+            let (crossfader, transitioning) = telemetry.blend();
+            let _ = app.emit(
+                "master:level",
+                MasterMeterEvent {
+                    l,
+                    r,
+                    crossfader,
+                    transitioning,
+                },
+            );
             let _ = app.emit(
                 "engine:load",
                 EngineLoadEvent {
@@ -2847,6 +2667,17 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.state::<EngineHandle>().recording.busy()
+            {
+                api.prevent_close();
+                let _ = window.emit(
+                    "recording:error",
+                    "Stop recording and wait for the take to finish saving before closing.",
+                );
+            }
+        })
         .manage(engine)
         .manage(MidiState {
             conn: Mutex::new(None),
@@ -2941,11 +2772,11 @@ pub fn run() {
             export_crate,
             export_crate_package,
             import_crate,
-            load_track,
+            tracks::load_track,
             deck_play,
             deck_pause,
             deck_seek,
-            deck_unload,
+            tracks::deck_unload,
             set_loop,
             set_loop_active,
             set_loop_roll,
@@ -2963,6 +2794,7 @@ pub fn run() {
             set_deck_reverb,
             set_deck_flanger,
             set_deck_crusher,
+            auto_mix,
             set_crossfader,
             set_crossfader_config,
             set_cue_mode,
@@ -2976,8 +2808,8 @@ pub fn run() {
             set_deck_replay_gain,
             set_deck_fx_macro,
             set_master_gain,
-            start_recording,
-            stop_recording,
+            recording::start_recording,
+            recording::stop_recording,
             list_output_devices,
             start_cue_output,
             stop_cue_output,

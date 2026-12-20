@@ -15,10 +15,10 @@ A cross-platform, real-time professional DJ application. Rust audio core + TypeS
 > roadmap; since services expose **playback control, not decoded audio**, any such deck would be
 > control-only by design and the UI would disable the DSP it can't perform. See `ARCHITECTURE.md` §1.
 
-Status: **active development.** The local DJ engine is functionally complete and self-reported
-working in the app; work now is on a richer performance/library layer and a signed public release,
-plus planning **Compás Studio** (the DAW). See `ROADMAP.md` for the full plan, `STATUS.md` for the
-live resume point, and `docs/COMPAS-STUDIO-PLAN.md` for the DAW roadmap.
+**Public beta · [Download](https://github.com/sergiogallegos/compas/releases/latest) · [Manual](https://compasaudio.com/manual.html) · [Sponsor](https://github.com/sponsors/sergiogallegos)**
+
+[Version 0.2.0](docs/releases/v0.2.0.md) introduces Key Sync, portable crates and safer recording. See the [release checklist](docs/RELEASING.md),
+[project status](STATUS.md) and [roadmap](ROADMAP.md).
 
 ### What it does today
 
@@ -33,26 +33,17 @@ live resume point, and `docs/COMPAS-STUDIO-PLAN.md` for the DAW roadmap.
 - **Headphone/cue (PFL)** monitoring on a 2nd output, **master WAV recording**, **auto-mix** transitions.
 - **Library:** local SQLite track DB (cues/loops/grid/gain/play-history persisted), search, A/B/C/D load.
 - **Release:** in-app auto-update + a manual "check for updates" version chip.
-
-> Coming next: playlists/crates depth, harmonic-mixing assist, an expanded FX/controller-scripting
-> layer, and the **Compás Studio** DAW on the shared core. See `ROADMAP.md`.
->
-> _Note: AI stem separation (Demucs/htdemucs) was removed — the upstream project is archived and
-> we're not shipping AI for now._
+- **Harmonic mixing.** Key Shift and Key Sync with matching deck and waveform readouts.
+- **Transfers.** Move audio and performance data in crate ZIPs and share controller profile packs.
 
 ## Download
 
 Prebuilt installers for **Windows, macOS, and Linux** are published on the
 [**Releases**](https://github.com/sergiogallegos/compas/releases/latest) page (built and attached by
-CI on each `v*` tag). The project landing page in `website/` links directly to the latest per-OS
-installer. The app then keeps itself current via the built-in updater.
+CI to a draft for manual review). The website selects platform downloads from the latest public release.
 
-> **Beta builds aren't code-signed yet**, so your OS will warn on first launch (the app is safe — it's
-> Gatekeeper / SmartScreen blocking an unsigned download):
-> - **Windows:** SmartScreen → **More info → Run anyway**.
-> - **macOS:** if you see *"Compás DJ.app is damaged and can't be opened"* (common on Apple Silicon),
->   drag it to **Applications**, then run `xattr -cr "/Applications/Compás DJ.app"` in Terminal and open
->   it. Signed/notarized macOS + Windows builds are pending a paid Developer ID / code-signing cert.
+Windows and macOS beta installers lack publisher code signing. Check the release source and notes.
+If your operating system blocks a file you cannot verify, leave it blocked and report the warning.
 
 ![compas performance screen](docs/assets/screenshot_june22.jpg)
 
@@ -78,8 +69,8 @@ Contributing & orientation: see `CONTRIBUTING.md` and `AGENTS.md`. Changes are t
 
 ## Prerequisites
 
-- **Rust** (stable ≥ 1.82) — https://rustup.rs
-- **Node.js** ≥ 18 and **npm**
+- **Rust** (Edition 2024, stable ≥ 1.88 for desktop, ≥ 1.85 for engine crates) — https://rustup.rs
+- **Node.js** ≥ 22.12 and **npm**
 - **Windows:** [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
   (preinstalled on Windows 11) and the **MSVC build tools** (Visual Studio C++ workload).
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`).
@@ -103,7 +94,7 @@ product directory** so it finds its `src-tauri/` sibling:
 
 ```bash
 # 1) install frontend deps (once)
-cd apps/compas-dj/frontend && npm install && cd ../../..
+cd apps/compas-dj/frontend && npm ci && cd ../../..
 
 # 2) dev mode (hot-reload UI + native rebuilds) — run from apps/compas-dj/
 cd apps/compas-dj
@@ -120,9 +111,15 @@ frontend\node_modules\.bin\tauri.cmd dev      # Windows
 cd apps/compas-dj && cargo tauri build   # installers under target/release/bundle/
 ```
 
-App icons are generated from the "Needle & Rose" brand mark via `npm run icons` (in
-`apps/compas-dj/frontend/`, requires `sharp`), which rasterizes the SVG to
-`apps/compas-dj/src-tauri/icons/*`.
+For local macOS testing without updater credentials, run the following from `apps/compas-dj/`.
+
+```sh
+frontend/node_modules/.bin/tauri build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+```
+
+The master Needle & Rose artwork is [app-icon.svg](apps/compas-dj/src-tauri/app-icon.svg).
+Run `npm run icons` from the frontend to rebuild Windows, macOS and Linux icons and both web and README logos.
+Follow the [release checklist](docs/RELEASING.md) for distribution.
 
 ## Notes for contributors
 
@@ -147,5 +144,5 @@ is dynamically linked and documented. See `ROADMAP.md` for the full dependency-l
 ## Acknowledgements
 
 compas is an independent project. Thanks to the Rust audio ecosystem it builds on — `cpal`,
-`symphonia`, `rubato`, `rtrb`, `rustfft`, and `tauri` — and to the broader DJ-software community
+`symphonia`, `rtrb`, `rustfft`, and `tauri` — and to the broader DJ-software community
 whose decades of established UX conventions informed the feature set.

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use compas_core::{CompasError, MusicProvider, Result, SourceCapabilities, TrackMetadata};
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::codecs::{CODEC_TYPE_NULL, Decoder, DecoderOptions};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::{FormatOptions, FormatReader};
 use symphonia::core::io::MediaSourceStream;
@@ -130,7 +130,7 @@ impl PcmSource for LocalFileSource {
                 Err(SymphoniaError::IoError(e))
                     if e.kind() == std::io::ErrorKind::UnexpectedEof =>
                 {
-                    return Ok(None)
+                    return Ok(None);
                 }
                 // Stream told us to reset; for the scaffold we treat it as end-of-stream.
                 Err(SymphoniaError::ResetRequired) => return Ok(None),

@@ -6,7 +6,7 @@
     <title>Compás DJ — open-source DJ software for Windows, macOS &amp; Linux</title>
     <meta
       name="description"
-      content="Compás DJ is a free, open-source, cross-platform DJ application — true real-time DSP on your local files. Rust audio core, native feel, honest about what it can mix. Part of the Compás family."
+      content="Mix local tracks on up to four decks. Compás DJ is free, open-source desktop DJ software for Windows, macOS and Linux."
     />
     <link rel="canonical" href="https://compasaudio.com/" />
     <!-- Open Graph / social cards -->
@@ -33,222 +33,150 @@
       href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=3" />
+    <link rel="stylesheet" href="styles.css?v=4" />
   </head>
   <body>
+    <a class="skip" href="#main">Skip to content</a>
     <header class="nav">
-      <a class="brand" href="#top">
-        <img src="assets/logo.png" alt="Compás" width="32" height="32" />
-        <span>compás</span>
-        <span style="font-size: 0.62em; letter-spacing: 0.14em; opacity: 0.6; margin-left: -2px;">DJ</span>
-        <span class="badge-beta">Beta</span>
+      <a class="brand" href="index.html">
+        <img src="assets/logo.png" alt="" width="36" height="36" />
+        <span>compás <small>DJ</small></span>
       </a>
-      <button class="nav-burger" aria-label="Menu" aria-controls="nav-links" aria-expanded="false">
-        <span></span><span></span><span></span>
-      </button>
-      <nav class="nav-links" id="nav-links">
+      <nav aria-label="Main">
         <a href="#features">Features</a>
         <a href="manual.html">Manual</a>
         <a href="#download">Download</a>
-        <a class="gh" href="https://github.com/sergiogallegos/compas" target="_blank" rel="noopener">GitHub ↗</a>
+        <a href="https://github.com/sergiogallegos/compas">GitHub ↗</a>
       </nav>
+      <a class="sponsor" href="https://github.com/sponsors/sergiogallegos">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+          <path d="M12 21 3.6 12.3C-2 5.9 6 .2 10.6 4.8L12 6.2l1.4-1.4C18 .2 26 5.9 20.4 12.3Z"/>
+        </svg>
+        Sponsor
+      </a>
     </header>
 
-    <main id="top">
+    <main id="main">
       <section class="hero">
-        <p class="eyebrow">Compás DJ · Open-source · MIT · Rust audio engine</p>
-        <h1>Real-time, cross-platform, <span class="accent">professional</span> DJ software.</h1>
-        <p class="sub">
-          Four decks, true DSP on your local files — beatgrid, key, EQ, filter, varispeed, key-lock,
-          beat loops, jog-wheel scratch, and an echo + reverb FX rack. All real-time-safe.
-        </p>
-        <p class="sub" style="opacity: 0.7; font-size: 0.92em;">
-          Compás DJ is the DJ app in the <strong>Compás</strong> family — a shared Rust audio core,
-          focused products on top. A <strong>Compás Studio</strong> DAW is in the works.
-        </p>
-        <div class="cta" id="download">
-          <a class="btn btn-primary" href="https://github.com/sergiogallegos/compas/releases/latest" data-os="windows">
-            <span class="os">⊞</span> Download for Windows
+        <p class="eyebrow"><span class="signal" aria-hidden="true"></span> Open-source DJ software · Public beta</p>
+        <h1>Mix your <span>own music.</span></h1>
+        <p class="lead">Load tracks from your library, line up the beats and record your set.
+          Compás DJ puts up to four decks on your desktop, free and offline.</p>
+        <div class="actions">
+          <a class="button primary" href="#download">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+            Download Compás DJ
           </a>
-          <a class="btn btn-primary" href="https://github.com/sergiogallegos/compas/releases/latest" data-os="macos">
-            <span class="os"></span> Download for macOS
+          <a class="button" href="manual.html#start">Get started →</a>
+        </div>
+        <p class="platforms">Windows · macOS · Linux · <a href="manual.html#changes">What’s new in 0.2.0 →</a></p>
+        <figure>
+          <a class="screen" href="assets/screenshot_june22.jpg" aria-label="Open the full beta screenshot">
+            <img src="assets/screenshot_june22.jpg" width="1792" height="1582"
+              alt="Two tracks aligned at 123 BPM over a four-channel mixer with cue pads and jog wheels" fetchpriority="high" />
           </a>
-          <a class="btn btn-primary" href="https://github.com/sergiogallegos/compas/releases/latest" data-os="linux">
-            <span class="os">🐧</span> Download for Linux
-          </a>
-          <a class="btn btn-ghost" href="https://github.com/sergiogallegos/compas" target="_blank" rel="noopener">
-            View source
-          </a>
-        </div>
-        <p class="note mono" id="dl-note">Open-source · MIT · Windows, macOS &amp; Linux installers via GitHub Releases</p>
-
-        <div class="notice warn" style="max-width: 640px; margin: 26px auto 0; text-align: left;">
-          <h4>⚠ Public beta — not code-signed yet</h4>
-          <p>
-            Compás DJ is early and under active development, and the builds are
-            <strong>not yet code-signed</strong> — so your OS will warn on first launch. The app is safe;
-            this is just Gatekeeper / SmartScreen blocking an unsigned download.
-          </p>
-          <ul style="margin: 8px 0 0; padding-left: 18px;">
-            <li><strong>Windows:</strong> SmartScreen shows <em>"Windows protected your PC"</em> →
-              click <strong>More info → Run anyway</strong>.</li>
-            <li><strong>macOS (Apple Silicon &amp; Intel):</strong> you may see
-              <em>"Compás DJ.app is damaged and can't be opened"</em> — that's the quarantine flag, not a
-              real problem. Drag the app to <strong>Applications</strong>, then in <strong>Terminal</strong> run
-              <code>xattr -cr "/Applications/Compás DJ.app"</code> and open it. (Tip: type
-              <code>xattr -cr </code> then drag the app into Terminal to fill the path.)</li>
-          </ul>
-          <p style="margin-top: 8px;">
-            Hit a bug?
-            <a href="https://github.com/sergiogallegos/compas/issues" target="_blank" rel="noopener">Open an issue ↗</a>
-            — Windows &amp; macOS test reports especially welcome.
-          </p>
-        </div>
-      </section>
-
-      <section class="shot">
-        <img src="assets/screenshot_june22.jpg" alt="compas performance screen — dual decks, center mixer, band-colored waveform lanes" />
-      </section>
-
-      <section class="trust">
-        <div>
-          <p class="k"><span>Open-source</span>, MIT</p>
-          <p>Read the engine, build it yourself, own your workflow. No subscription, no lock-in.</p>
-        </div>
-        <div>
-          <p class="k"><span>Rust</span> audio core</p>
-          <p>Lock-free, allocation-free audio thread. Native builds for Windows, macOS &amp; Linux.</p>
-        </div>
-        <div>
-          <p class="k"><span>Honest</span> about the mix</p>
-          <p>Real DSP on your local files — no faked sync, no smoke. What you hear is what it does.</p>
-        </div>
+          <figcaption>Earlier beta · <a href="assets/screenshot_june22.jpg">View full screenshot ↗</a></figcaption>
+        </figure>
       </section>
 
       <section id="features">
-        <div class="section-head">
-          <h2>Everything on the real-time audio thread</h2>
-          <p>The performance surface mirrors the booth — decks, mixer, FX, and beat-aligned waveforms — driven by a lock-free Rust engine.</p>
-        </div>
+        <p class="eyebrow">Inside Compás DJ</p>
+        <h2>From the first cue to the final fade</h2>
         <div class="features">
           <article>
-            <p class="ic">DSP</p>
-            <h3>True DSP on local files</h3>
-            <p>In-RAM decoding with a cubic-interpolated play-head: instant seek, varispeed, 3-band EQ, and an HPF/LPF filter — all real-time-safe.</p>
+            <h3><a href="manual.html#library">Prepare your tracks →</a></h3>
+            <p>Organize local files in crates. Look up the BPM and key, adjust the beatgrid and save hot cues for your next set.</p>
           </article>
           <article>
-            <p class="ic">ANALYSIS</p>
-            <h3>Beatgrid · BPM · Key</h3>
-            <p>Spectral-flux tempo + beat-phase detection draws a real grid; Krumhansl–Schmuckler key detection in Camelot notation.</p>
+            <h3><a href="manual.html#sync">Match the beat →</a></h3>
+            <p>Compare stacked waveforms, nudge a deck by ear or sync its tempo and phase. Key lock holds the pitch as you change speed.</p>
           </article>
           <article>
-            <p class="ic">WAVEFORMS</p>
-            <h3>Scrolling waveforms</h3>
-            <p>A fixed NOW playhead with the track scrolling under it, band-colored lanes, a beat-aligned grid, and 4–32&nbsp;s zoom.</p>
+            <h3><a href="manual.html#fx">Shape the transition →</a></h3>
+            <p>Cut the bass on one deck and bring it back on another. Stretch a phrase with a beat loop or let an echo trail into the next track.</p>
           </article>
           <article>
-            <p class="ic">SYNC</p>
-            <h3>Tempo sync</h3>
-            <p>Match decks with one click, or ride the tempo fader and nudge by ear — vinyl-style varispeed by default.</p>
+            <h3><a href="manual.html#controllers">Map your gear →</a></h3>
+            <p>Use MIDI learn to assign knobs and faders. Explore bundled controller profiles or build your own MIDI and HID mappings.</p>
           </article>
           <article>
-            <p class="ic">PERFORM</p>
-            <h3>Key-lock, scratch &amp; FX</h3>
-            <p>Master-tempo key-lock (tempo without pitch), a draggable jog-wheel scratch, beat loops, hot cues, and an echo + reverb FX rack — all on the lock-free audio thread.</p>
+            <h3><a href="manual.html#mixer">Cue in headphones →</a></h3>
+            <p>Choose a separate output to hear the next track in your headphones while the audience hears the master mix.</p>
           </article>
           <article>
-            <p class="ic">CONTROLLERS</p>
-            <h3>MIDI &amp; HID mapping</h3>
-            <p>Map MIDI and HID controllers with full LED/motor feedback. Bundled profiles for Pioneer DDJ-400 / FLX4 and Akai MPK&nbsp;Mini / LPD8.</p>
+            <h3><a href="manual.html#status">Record a set →</a></h3>
+            <p>Capture the master output as a stereo WAV. Listen back to check your transitions or save a practice mix.</p>
           </article>
         </div>
       </section>
+
+      <section id="download" class="split">
+        <div>
+          <p class="eyebrow" id="release">Public beta</p>
+          <h2>Download Compás DJ</h2>
+          <p>Choose your desktop platform. These beta installers are unsigned, so your system may show a warning.
+            Check the <a href="https://github.com/sergiogallegos/compas/releases/latest">release notes</a> before installing.</p>
+          <a href="manual.html#start">Installation guide →</a>
+        </div>
+        <div class="installers">
+          <a href="https://github.com/sergiogallegos/compas/releases/latest" data-os="windows">
+            Windows <small>GitHub Releases ↗</small>
+          </a>
+          <a href="https://github.com/sergiogallegos/compas/releases/latest" data-os="macos">
+            macOS <small>GitHub Releases ↗</small>
+          </a>
+          <a href="https://github.com/sergiogallegos/compas/releases/latest" data-os="linux">
+            Linux <small>GitHub Releases ↗</small>
+          </a>
+        </div>
+      </section>
+
+      <section id="support" class="split">
+        <div>
+          <p class="eyebrow">GitHub Sponsors</p>
+          <h2>Help keep Compás free.</h2>
+          <p>Sponsor Sergio Gallegos to help fund development time, controller testing and code signing for Windows and macOS builds.</p>
+          <a class="button sponsor" href="https://github.com/sponsors/sergiogallegos">Sponsor on GitHub ↗</a>
+        </div>
+        <div>
+          <h3>Test with your setup</h3>
+          <p>Tell us which controller, audio interface and operating system you use, what worked and where the mix broke down.</p>
+          <a href="https://github.com/sergiogallegos/compas/issues">Share feedback ↗</a>
+          <h3>Work on the engine</h3>
+          <p>Compás DJ runs on a Rust audio engine. Explore the code, run the tests or review the plans for Compás Studio, a future DAW.</p>
+          <a href="https://github.com/sergiogallegos/compas">View source ↗</a>
+          <a href="https://github.com/sergiogallegos/compas/blob/main/ROADMAP.md">Roadmap ↗</a>
+        </div>
+      </section>
     </main>
+    <script src="downloads.js" defer></script>
 
     <footer class="foot">
       <div class="foot-brand">
-        <img src="assets/logo.png" alt="" width="22" height="22" />
-        <span>compás <span style="opacity: 0.6; font-size: 0.8em; letter-spacing: 0.1em;">DJ</span></span>
+        <a class="brand" href="index.html">
+          <img src="assets/logo.png" alt="" width="28" height="28" />
+          <span>compás <small>DJ</small></span>
+        </a>
+        <p>Free and open source · MIT license</p>
       </div>
-      <div class="foot-links">
-        <a href="manual.html">Manual</a>
+      <div>
+        <strong>Compás DJ</strong>
+        <a href="#download">Download</a>
+        <a href="manual.html">User manual</a>
         <a href="privacy.html">Privacy</a>
-        <a href="https://github.com/sergiogallegos/compas" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/sergiogallegos/compas/releases" target="_blank" rel="noopener">Releases</a>
-        <a href="https://github.com/sergiogallegos/compas/issues" target="_blank" rel="noopener">Report a bug</a>
-        <span class="mono">Open-source · MIT-licensed</span>
+      </div>
+      <div>
+        <strong>Development</strong>
+        <a href="https://github.com/sergiogallegos/compas">GitHub</a>
+        <a href="https://github.com/sergiogallegos/compas/releases">Releases</a>
+        <a href="https://github.com/sergiogallegos/compas/blob/main/ROADMAP.md">Roadmap</a>
+      </div>
+      <div>
+        <strong>Community</strong>
+        <a href="https://github.com/sponsors/sergiogallegos">Sponsor on GitHub ↗</a>
+        <a href="https://github.com/sergiogallegos/compas/issues">Report a bug</a>
+        <a href="https://github.com/sergiogallegos/compas/blob/main/CONTRIBUTING.md">Contribute</a>
       </div>
     </footer>
-
-    <script>
-      // --- Mobile hamburger menu toggle ---------------------------------------------------
-      (function () {
-        const burger = document.querySelector(".nav-burger");
-        const menu = document.getElementById("nav-links");
-        if (burger && menu) {
-          burger.addEventListener("click", () => {
-            const open = menu.classList.toggle("open");
-            burger.setAttribute("aria-expanded", open ? "true" : "false");
-          });
-          menu.addEventListener("click", (e) => {
-            if (e.target.closest("a")) {
-              menu.classList.remove("open");
-              burger.setAttribute("aria-expanded", "false");
-            }
-          });
-        }
-      })();
-
-      // --- Highlight the installer matching the visitor's OS -------------------------------
-      const ua = navigator.userAgent.toUpperCase();
-      const platform = (navigator.platform || "").toUpperCase();
-      const detectedOS = /MAC/.test(platform) || /MAC OS X/.test(ua)
-        ? "macos"
-        : /LINUX|X11/.test(platform) || /LINUX/.test(ua)
-        ? "linux"
-        : "windows";
-      document.querySelectorAll(".btn-primary").forEach((b) => {
-        if (b.dataset.os !== detectedOS) b.classList.add("btn-secondary");
-      });
-
-      // --- Resolve direct installer links from the latest GitHub Release -------------------
-      // Each release publishes a Windows (.msi/.exe), macOS (.dmg) and Linux (.AppImage/.deb)
-      // asset via tauri-action. We point each button straight at its asset so it's a true
-      // one-click download; if the API call fails or no asset matches, the button keeps its
-      // fallback href (the releases/latest page).
-      const REPO = "sergiogallegos/compas";
-      const ASSET_PATTERNS = {
-        windows: [/\.msi$/i, /-setup\.exe$/i, /\.exe$/i],
-        macos: [/\.dmg$/i, /\.app\.tar\.gz$/i],
-        linux: [/\.AppImage$/i, /\.deb$/i, /\.rpm$/i],
-      };
-      fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-        headers: { Accept: "application/vnd.github+json" },
-      })
-        .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-        .then((rel) => {
-          const assets = rel.assets || [];
-          let wired = 0;
-          for (const [os, patterns] of Object.entries(ASSET_PATTERNS)) {
-            const asset = assets.find((a) => patterns.some((p) => p.test(a.name)));
-            const btn = document.querySelector(`.btn-primary[data-os="${os}"]`);
-            if (asset && btn) {
-              btn.href = asset.browser_download_url;
-              btn.setAttribute("download", "");
-              wired++;
-            }
-          }
-          const note = document.getElementById("dl-note");
-          if (note && rel.tag_name) {
-            note.textContent = `Open-source · MIT · ${rel.tag_name} · Windows, macOS & Linux installers`;
-          }
-          if (!wired) {
-            // No release assets yet — leave buttons pointing at the releases page.
-          }
-        })
-        .catch(() => {
-          /* offline or no release yet — fallback hrefs already point at releases/latest */
-        });
-    </script>
   </body>
 </html>

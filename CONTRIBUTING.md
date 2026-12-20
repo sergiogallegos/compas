@@ -4,7 +4,7 @@ Thanks for your interest! compas is a cross-platform real-time DJ app (Rust core
 in Tauri 2), open-source under the MIT license — contributions are welcome.
 
 ## Dev setup
-See `README.md` for prerequisites (Rust ≥ 1.82, Node ≥ 18, WebView2 / Xcode CLT, Tauri CLI).
+See `README.md` for prerequisites (Rust 2024 with 1.88+ for desktop or 1.85+ for the engine, Node ≥ 22.12, WebView2 / Xcode CLT, Tauri CLI).
 
 ## Before you push
 The engine crates build/test without WebView2 or a frontend build:
@@ -13,7 +13,7 @@ The engine crates build/test without WebView2 or a frontend build:
 cargo fmt --all                              # format
 cargo clippy --all-targets -- -D warnings    # lint (engine crates / default-members)
 cargo test                                   # DSP / source / analysis tests
-cd apps/compas-dj/frontend && npm run typecheck && npm run build
+cd apps/compas-dj/frontend && npm ci && npm test && npm run build
 ```
 
 CI runs the same on Windows/macOS/Linux; keep it green.
@@ -51,17 +51,10 @@ the product-agnostic core; `crates/compas-audio` is the **Compás DJ** engine. T
 planned (`docs/COMPAS-STUDIO-PLAN.md`). See `AGENTS.md` for a fuller orientation.
 
 ## Release setup (one-time, maintainer only)
-Tagging `v*` triggers `.github/workflows/release.yml`, which builds Windows, macOS, and Linux
-installers and publishes a signed `latest.json` (updater signature) to a **draft** GitHub Release.
-
-> **Current state (v0.1.0):** the **updater key is configured** (passwordless minisign key in the
-> `TAURI_SIGNING_PRIVATE_KEY` secret; pubkey baked into `tauri.conf.json`), so the build is green and
-> signs `latest.json`. But the installers are **not OS code-signed** — there's no Apple Developer ID
-> or Windows code-signing cert yet, so users get first-launch warnings (Windows "Run anyway"; macOS
-> *"damaged"* → `xattr -cr "/Applications/Compás DJ.app"`). The `APPLE_*` env block in `release.yml`
-> is intentionally disabled (passing empty cert secrets breaks the macOS bundle); re-enable it once a
-> Developer ID exists. Steps 1–3 below (the updater key) are **done**; steps 4–5 (OS signing) are
-> pending paid certs.
+Follow the [release checklist](docs/RELEASING.md). A matching version tag triggers draft
+builds on Windows, macOS and Linux. The existing public key verifies updater signatures.
+Retain the matching repository secret across releases so existing installations can update.
+Publisher signing and notarization are separate and currently disabled.
 
 To (re)wire signing:
 
@@ -91,6 +84,4 @@ To (re)wire signing:
    `WINDOWS_CERTIFICATE_PASSWORD`, or wire Azure Trusted Signing as a separate workflow
    step before `tauri-action`.
 
-Without these the workflow still produces unsigned installers — useful for early previews.
-The in-app updater will refuse unsigned `latest.json`, so users won't auto-update until step 3
-is complete.
+Verify updater signatures and the platform entries in `latest.json` before publication.

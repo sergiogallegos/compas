@@ -11,7 +11,7 @@ env:
 
 jobs:
   msrv:
-    name: MSRV (Rust 1.82)
+    name: MSRV (Rust 1.85)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,8 +19,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev pkg-config
-      - name: Install Rust 1.82
-        uses: dtolnay/rust-toolchain@1.82
+      - name: Install Rust 1.85
+        uses: dtolnay/rust-toolchain@1.85
       - uses: Swatinem/rust-cache@v2
       - name: Check engine crates on MSRV
         run: cargo check --locked
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: apps/compas-dj/frontend/package-lock.json
       - name: Install
@@ -74,6 +74,26 @@ jobs:
         working-directory: apps/compas-dj/frontend
         run: npm run build
 
+  desktop:
+    name: DJ integration tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/compas-dj/frontend/package-lock.json
+      - run: npm ci
+        working-directory: apps/compas-dj/frontend
+      - run: npm run build
+        working-directory: apps/compas-dj/frontend
+      - run: npm test
+        working-directory: apps/compas-dj/frontend
+      - run: cargo test -p compas-dj --locked
+
   versions:
     name: Version consistency
     runs-on: ubuntu-latest
@@ -81,9 +101,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Check manifest versions
         run: node scripts/check-versions.mjs
+      - name: Check website links and download selection
+        run: node scripts/check-website.mjs
 
   audit:
     name: cargo audit

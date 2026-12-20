@@ -14,37 +14,38 @@
       href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=3" />
+    <link rel="stylesheet" href="styles.css?v=4" />
   </head>
   <body>
+    <a class="skip" href="#main">Skip to content</a>
     <header class="nav">
       <a class="brand" href="index.html">
-        <img src="assets/logo.png" alt="Compás" width="32" height="32" />
-        <span>compás <span style="opacity: 0.6; font-size: 0.62em; letter-spacing: 0.14em;">DJ</span></span>
-        <span class="badge-beta">Beta</span>
+        <img src="assets/logo.png" alt="" width="36" height="36" />
+        <span>compás <small>DJ</small></span>
       </a>
-      <button class="nav-burger" aria-label="Menu" aria-controls="nav-links" aria-expanded="false">
-        <span></span><span></span><span></span>
-      </button>
-      <nav class="nav-links" id="nav-links">
+      <nav aria-label="Main">
         <a href="index.html#features">Features</a>
         <a href="manual.html">Manual</a>
         <a href="index.html#download">Download</a>
-        <a class="gh" href="https://github.com/sergiogallegos/compas" target="_blank" rel="noopener">GitHub ↗</a>
+        <a href="https://github.com/sergiogallegos/compas">GitHub ↗</a>
       </nav>
+      <a class="sponsor" href="https://github.com/sponsors/sergiogallegos">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+          <path d="M12 21 3.6 12.3C-2 5.9 6 .2 10.6 4.8L12 6.2l1.4-1.4C18 .2 26 5.9 20.4 12.3Z"/>
+        </svg>
+        Sponsor
+      </a>
     </header>
 
-    <main class="doc">
+    <main class="doc" id="main">
       <h1 class="doc-title">User Manual</h1>
-      <p class="doc-meta">compas (public beta) · everything on the performance screen, function by function</p>
+      <p class="doc-meta">Compás DJ · 0.2.0 · <a href="index.html#download">Check the published version</a></p>
 
       <div class="notice">
-        <h4>New to compas?</h4>
-        <p>
-          compas is a four-deck DJ application with a real-time audio engine. It plays your own local files with
-          true DSP — beatgrid, key detection, EQ, filter, key-lock, loops, scratch and FX — and is honest about
-          the few things (like streaming decks) where it can only control playback, not process audio.
-        </p>
+        <h4 id="changes">What’s new in 0.2.0</h4>
+        <p>Switch between two and four decks, <a href="#tempo">match keys</a> without changing tempo,
+          or <a href="#transfer">move a prepared crate</a> between computers. If you use an earlier
+          beta, some controls shown here may be missing. Back up your music and application data before upgrading.</p>
       </div>
 
       <nav class="toc">
@@ -63,6 +64,7 @@
           <li><a href="#fx">The FX rack</a></li>
           <li><a href="#mixer">The mixer</a></li>
           <li><a href="#library">Library</a></li>
+          <li><a href="#transfer">Moving crates and profiles</a></li>
           <li><a href="#sampler">Sampler</a></li>
           <li><a href="#keyboard">MIDI keyboard</a></li>
           <li><a href="#controllers">Hardware controllers</a></li>
@@ -74,19 +76,11 @@
       <h2 id="start">Getting started</h2>
       <h3>Install &amp; first launch</h3>
       <p>
-        Download the installer for your OS from the <a href="index.html#download">download section</a>, run it,
-        and launch Compás DJ. The beta builds are <strong>not code-signed yet</strong>, so your OS will warn
-        on first launch — the app is safe; it's just Gatekeeper / SmartScreen blocking an unsigned download:
+        Choose your platform in the <a href="index.html#download">download section</a>.
+        Beta builds are unsigned. If your system blocks installation, check the source and
+        <a href="https://github.com/sergiogallegos/compas/releases/latest">release notes</a>.
+        If you cannot verify the file, leave it blocked and report the warning to the project.
       </p>
-      <ul>
-        <li><strong>Windows:</strong> SmartScreen says <em>"Windows protected your PC"</em> —
-          click <strong>More info → Run anyway</strong>.</li>
-        <li><strong>macOS:</strong> you may see <em>"Compás DJ.app is damaged and can't be opened"</em>
-          (especially on Apple Silicon). That's the quarantine flag, not real damage. Drag the app to
-          <strong>Applications</strong>, then in <strong>Terminal</strong> run
-          <code>xattr -cr "/Applications/Compás DJ.app"</code> and open it. If it still warns, also run
-          <code>codesign --force --deep --sign - "/Applications/Compás DJ.app"</code>.</li>
-      </ul>
       <h3>Load your first track</h3>
       <ul>
         <li>Click the <strong>Load…</strong> button (or the artwork tile) on a deck to pick an audio file.</li>
@@ -121,7 +115,7 @@
           (stutter-play while held).</li>
         <li><strong>BPM / KEY / TIME</strong> tiles show the live effective BPM, the Camelot key, and elapsed /
           remaining time.</li>
-        <li><strong>Eject</strong> unloads the deck.</li>
+        <li>Pause before replacing a track or selecting <strong>Eject</strong>. Eject also cancels a pending load.</li>
         <li>The source badge reads <strong>LOCAL · DSP</strong> for full processing, or <strong>CONTROL-ONLY</strong>
           for a streaming deck where compas can only steer playback (loops/FX are disabled — it won't fake DSP it
           can't perform).</li>
@@ -161,6 +155,11 @@
         <li><strong>Nudge</strong> (<span class="key">−</span> / <span class="key">+</span>) trims tempo by 0.1%
           for fine beatmatching by ear.</li>
         <li><strong>KEY (key-lock)</strong> — engage <em>master tempo</em> to change speed without changing pitch.</li>
+        <li><strong>Key Shift</strong> — use the − and + beside the semitone value to transpose up
+          or down by up to 12 semitones. Return to 0 to remove the shift.</li>
+        <li><strong>KEY⇄</strong> — load two analyzed tracks, then select this on the deck you want
+          to transpose. The waveform and deck show the shifted key. Library searches still use the
+          original key. Check the blend in headphones before bringing up the fader.</li>
       </ul>
 
       <h2 id="sync">Beat sync</h2>
@@ -236,17 +235,36 @@
       <h3>Auto-mix</h3>
       <p>
         <strong>Auto</strong> beatmatches and performs a bass-swap crossfade into the other deck near the end of a
-        track; <strong>Mix now</strong> triggers the transition immediately.
+        track. <strong>MIX</strong> triggers it immediately. Start with one playing deck and a paused
+        partner. Moving the crossfader takes manual control and restores your EQ.
       </p>
 
       <h2 id="library">Library</h2>
       <ul>
         <li><strong>Add tracks</strong> to mount local files into your library.</li>
-        <li><strong>Double-click</strong> a row (or use its A/B buttons) to load it onto a deck.</li>
+        <li><strong>Double-click</strong> to load the first empty deck, or choose a deck with A, B, C or D.
+          If all decks are occupied, the queue keeps the next track until one is free.</li>
+        <li>Choose <strong>Expand library</strong> for a full list, then <strong>Show decks</strong> to return.</li>
+        <li>Right-click a track to review removal options. Removing it from a regular crate preserves
+          its library entry. Removing it from the library deletes its cues, loops, tags and crate
+          memberships but leaves the audio file on disk.</li>
         <li>Browse by your <strong>crates</strong>, and search by title/artist.</li>
-        <li>Analyzed <strong>BPM</strong> and <strong>key</strong> are cached so reloading a known track is instant,
+        <li>Analyzed <strong>BPM</strong> and <strong>key</strong> are stored in the library,
           along with its saved cues, loops, grid nudge and gain.</li>
       </ul>
+
+      <h2 id="transfer">Moving crates and profiles</h2>
+      <ol>
+        <li>In the library, select the export arrow beside a crate. Save the
+          <strong>.compas-crate.zip</strong> package with enough free space for the audio.</li>
+        <li>Copy the ZIP to your other computer. Use the import arrow beside <strong>Crates</strong>
+          and choose the ZIP. Check the tracks, cues, loops and beatgrids before your set.
+          Older JSON manifests refer to the original file paths and contain no audio.</li>
+        <li>For controller mappings, use <strong>Export pack</strong> and <strong>Import pack</strong>
+          in the controller mapping panel. Test each mapping with the connected device.</li>
+      </ol>
+      <p>A crate package includes music and preparation data. Share only files you have permission
+        to distribute. Keep a separate backup of your full library and settings.</p>
 
       <h2 id="sampler">Sampler</h2>
       <p>
@@ -269,29 +287,31 @@
       </p>
       <ul>
         <li>Bundled starter profiles: <strong>Pioneer DDJ-400</strong> and <strong>DDJ-FLX4</strong>,
-          <strong>Akai MPK Mini MK3</strong> and <strong>LPD8</strong>.</li>
+          <strong>Akai MPK Mini MK3</strong>, <strong>LPD8</strong> and <strong>Korg nanoKONTROL2</strong>.</li>
         <li>You can edit mappings and learn controls directly in the controller panel.</li>
       </ul>
 
       <h2 id="status">Status bar &amp; recording</h2>
       <p>
-        The bottom status bar shows the engine's <strong>sample rate</strong>, <strong>CPU load</strong>, and the
-        <strong>xrun</strong> (audio-dropout) count — keep an eye on xruns; rising numbers mean your buffer/CPU is
-        stressed. The title bar's record control captures your master output to a file.
+        The bottom bar shows audio status and sample rate. The title bar shows real-time load.
+        Select the red record button to choose a WAV destination. Select it again and wait for
+        saving to finish before closing. Very long recordings use RF64, which requires a compatible player.
+        After an output disconnect, check the recording result and re-enable monitoring before resuming.
       </p>
 
       <h2 id="trouble">Troubleshooting</h2>
       <ul>
-        <li><strong>"Windows protected your PC" / macOS "damaged and can't be opened."</strong> Expected for
-          unsigned beta builds. Windows: <em>More info → Run anyway</em>. macOS: run
-          <code>xattr -cr "/Applications/Compás DJ.app"</code> in Terminal, then open it (see
-          <a href="#start">Install &amp; first launch</a>).</li>
+        <li><strong>Installation warning.</strong> See <a href="#start">Install &amp; first launch</a>.</li>
         <li><strong>No sound.</strong> Check your system output device and master gain; confirm the channel's
           crossfader assignment and that the crossfader isn't fully on the other side.</li>
         <li><strong>Crackles / dropouts (rising xruns).</strong> Close heavy background apps; on laptops, use a
           high-performance power profile.</li>
         <li><strong>BPM or grid looks off.</strong> Use the waveform <em>grid nudge</em> arrows to line the
           beatgrid up with the audio.</li>
+        <li><strong>Output disconnected.</strong> Reconnect the interface. Once the engine is online,
+          check the decks that returned paused, confirm the cue and booth outputs and restart playback manually.</li>
+        <li><strong>Save a report.</strong> Choose <strong>Settings → Diagnostics</strong> to write a ZIP.
+          Review the device names, settings and library summary before attaching it to a public issue.</li>
         <li><strong>Found a bug?</strong> Please
           <a href="https://github.com/sergiogallegos/compas/issues" target="_blank" rel="noopener">open an issue</a>
           with your OS and steps to reproduce — that's exactly what this beta needs.</li>
@@ -300,35 +320,30 @@
 
     <footer class="foot">
       <div class="foot-brand">
-        <img src="assets/logo.png" alt="" width="22" height="22" />
-        <span>compas</span>
+        <a class="brand" href="index.html">
+          <img src="assets/logo.png" alt="" width="28" height="28" />
+          <span>compás <small>DJ</small></span>
+        </a>
+        <p>Free and open source · MIT license</p>
       </div>
-      <div class="foot-links">
-        <a href="manual.html">Manual</a>
+      <div>
+        <strong>Compás DJ</strong>
+        <a href="index.html#download">Download</a>
+        <a href="manual.html">User manual</a>
         <a href="privacy.html">Privacy</a>
-        <a href="https://github.com/sergiogallegos/compas" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/sergiogallegos/compas/issues" target="_blank" rel="noopener">Report a bug</a>
-        <span class="mono">Open-source · MIT-licensed</span>
+      </div>
+      <div>
+        <strong>Development</strong>
+        <a href="https://github.com/sergiogallegos/compas">GitHub</a>
+        <a href="https://github.com/sergiogallegos/compas/releases">Releases</a>
+        <a href="https://github.com/sergiogallegos/compas/blob/main/ROADMAP.md">Roadmap</a>
+      </div>
+      <div>
+        <strong>Community</strong>
+        <a href="https://github.com/sponsors/sergiogallegos">Sponsor on GitHub ↗</a>
+        <a href="https://github.com/sergiogallegos/compas/issues">Report a bug</a>
+        <a href="https://github.com/sergiogallegos/compas/blob/main/CONTRIBUTING.md">Contribute</a>
       </div>
     </footer>
-
-    <script>
-      (function () {
-        const burger = document.querySelector(".nav-burger");
-        const menu = document.getElementById("nav-links");
-        if (burger && menu) {
-          burger.addEventListener("click", () => {
-            const open = menu.classList.toggle("open");
-            burger.setAttribute("aria-expanded", open ? "true" : "false");
-          });
-          menu.addEventListener("click", (e) => {
-            if (e.target.closest("a")) {
-              menu.classList.remove("open");
-              burger.setAttribute("aria-expanded", "false");
-            }
-          });
-        }
-      })();
-    </script>
   </body>
 </html>

@@ -6,7 +6,7 @@ use compas_dsp::analysis::{estimate_beatgrid, estimate_tempo};
 use compas_dsp::{
     Biquad, BiquadCoeffs, Crossfader, Delay, LiveTracker, Reverb, ThreeBandEq, TimeStretch,
 };
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
 
 const BLOCK: usize = 1024;
 

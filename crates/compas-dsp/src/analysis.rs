@@ -10,7 +10,7 @@
 //!   * Tempo: spectral-flux onset envelope → autocorrelation / comb-filter (TODO P1).
 //!   * Key:   chromagram → Krumhansl–Schmuckler key profiles (TODO P1).
 
-use rustfft::{num_complex::Complex32, FftPlanner};
+use rustfft::{FftPlanner, num_complex::Complex32};
 
 /// Result of tempo analysis.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -696,11 +696,7 @@ fn pearson_rotated(chroma: &[f32; 12], profile: &[f32; 12], t: usize) -> f32 {
         vp += dp * dp;
     }
     let denom = (vc * vp).sqrt();
-    if denom < 1e-9 {
-        0.0
-    } else {
-        cov / denom
-    }
+    if denom < 1e-9 { 0.0 } else { cov / denom }
 }
 
 /// Spectral-flux onset detection envelope: sum of positive bin-to-bin magnitude

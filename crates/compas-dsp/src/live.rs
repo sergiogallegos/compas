@@ -16,9 +16,9 @@
 
 use std::sync::Arc;
 
-use rustfft::{num_complex::Complex32, Fft, FftPlanner};
+use rustfft::{Fft, FftPlanner, num_complex::Complex32};
 
-use crate::analysis::{tempo_prior, FRAME, HOP, MAX_BPM, MIN_BPM};
+use crate::analysis::{FRAME, HOP, MAX_BPM, MIN_BPM, tempo_prior};
 
 /// A live tempo/phase estimate at the latest processed sample.
 #[derive(Debug, Clone, Copy, PartialEq)]

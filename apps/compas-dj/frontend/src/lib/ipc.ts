@@ -106,7 +106,14 @@ export const transposeKey = (
     : { camelot: CAMELOT_MAJOR[next], name: PITCH_NAMES[next] };
 };
 
+export function effectiveKey(meta: DeckLoaded, shift: number, notation: KeyNotation) {
+  const key = transposeKey(meta.key_camelot, meta.key_name, shift);
+  return formatKey(key.camelot, key.name, notation);
+}
+
 export interface DeckPosition {
+  assignment: number;
+  synced: boolean;
   deck: number;
   frame: number;
   playing: boolean;
@@ -127,6 +134,8 @@ export const extrapolateFrame = (p: DeckPosition, dtSeconds: number): number => 
 };
 
 export interface MasterMeter {
+  crossfader: number;
+  transitioning: boolean;
   l: number;
   r: number;
 }
@@ -152,6 +161,7 @@ export interface DeckError {
 }
 
 export interface EngineStatus {
+  recording: boolean;
   sample_rate: number;
   audio_online: boolean;
   audio_restarting: boolean;
@@ -526,7 +536,20 @@ export const hidDisconnect = () => invoke("hid_disconnect");
 export const onHidInput = (cb: (i: HidInput) => void): Promise<UnlistenFn> =>
   listen<HidInput>("hid:input", (e) => cb(e.payload));
 
-export const loadTrack = (deck: number, path: string) => invoke("load_track", { deck, path });
+export const showError = (e: unknown) => message(String(e), { title: "Compás DJ", kind: "error" });
+export const autoMix = (from: number, to: number) => invoke("auto_mix", { from, to });
+export const onRecordingFinished = (cb: () => void) => listen("recording:finished", cb);
+export const onRecordingError = () => listen<string>("recording:error", e => void showError(e.payload));
+
+export async function loadTrack(deck: number, path: string) {
+  try {
+    await invoke("load_track", { deck, path });
+    return true;
+  } catch (e) {
+    if (String(e) !== "Superseded") void showError(e);
+    return false;
+  }
+}
 export const deckPlay = (deck: number) => invoke("deck_play", { deck });
 export const deckPause = (deck: number) => invoke("deck_pause", { deck });
 export const deckSeek = (deck: number, frame: number) => invoke("deck_seek", { deck, frame });

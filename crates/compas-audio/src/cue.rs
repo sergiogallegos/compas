@@ -8,8 +8,8 @@
 //! before draining, and on underrun output silence and re-prime. `cpal::Stream` is `!Send`,
 //! so the returned [`CueOutput`] must stay on the thread that created it.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use compas_core::{CompasError, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
