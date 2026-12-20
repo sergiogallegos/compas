@@ -21,6 +21,13 @@ cargo test --release -p compas-audio four_deck_recording_stress -- --nocapture
 4. Test a clean install and an upgrade from the last published version on a disposable library. Check saved cues, loops and crates. Import a crate ZIP on a second machine, reopen a recording and inspect an exported diagnostics bundle. Complete the [live hardware checks](../ROADMAP.md#live-hardware-acceptance) and log results with the build SHA.
 5. Confirm CI passes and the repository updater secret still matches the embedded public key. Keep private keys out of the repository. See [signing setup](../CONTRIBUTING.md#release-setup-one-time-maintainer-only). OS publisher signing remains separate.
 
+## Linux packaging
+
+The release workflow sets the Linux bundle product name to `Compas DJ` so the derived RPM name
+is ASCII. The window title remains Compás DJ. If only Linux packaging fails, correct the workflow
+on main and use its manual run with `linux_tag` set to the existing draft tag. This checks out
+the tagged source and rebuilds only Linux. Check the combined updater manifest afterward.
+
 ## Draft and launch
 
 - After maintainer approval, tag the reviewed commit with the exact version and push only that tag. The release workflow creates a **draft**. A partial draft can exist if one runner fails.

@@ -1,25 +1,43 @@
 name: Release
 
-# Only version tags can create a draft. Manual runs must also select a tag.
+# A tag creates the draft. A manual run can repair Linux packaging on an existing draft.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      linux_tag:
+        description: Existing draft tag to rebuild for Linux
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    env:
+      RELEASE_TAG: ${{ inputs.linux_tag || github.ref_name }}
     name: Build installers (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-22.04]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-22.04"]' || '["windows-latest","macos-latest","ubuntu-22.04"]') }}
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Require an existing unpublished draft for a Linux retry
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          test "$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.linux_tag) || github.sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -31,9 +49,9 @@ jobs:
         id: notes
         shell: bash
         run: |
-          node scripts/check-versions.mjs "$GITHUB_REF_NAME"
+          node scripts/check-versions.mjs "$RELEASE_TAG"
           node scripts/check-website.mjs
-          notes="docs/releases/$GITHUB_REF_NAME.md"
+          notes="docs/releases/$RELEASE_TAG.md"
           test -s "$notes"
           {
             echo 'body<<END_OF_NOTES'
@@ -79,6 +97,18 @@ jobs:
       - name: Run engine and desktop tests
         run: cargo test --workspace --locked
 
+      # RPM names must be ASCII. Keep the window title and application identifier unchanged.
+      - name: Set Linux package name
+        if: runner.os == 'Linux'
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const path = 'apps/compas-dj/src-tauri/tauri.conf.json';
+          const config = JSON.parse(readFileSync(path, 'utf8'));
+          config.productName = 'Compas DJ';
+          writeFileSync(path, JSON.stringify(config, null, 2));
+          JS
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -108,8 +138,8 @@ jobs:
           # The project root that CONTAINS src-tauri/ (not src-tauri itself); the Tauri CLI
           # resolves src-tauri/tauri.conf.json from here, same as `cd apps/compas-dj && tauri build`.
           projectPath: apps/compas-dj
-          tagName: ${{ github.ref_name }}
-          releaseName: "Compás DJ ${{ github.ref_name }}"
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: "Compás DJ ${{ env.RELEASE_TAG }}"
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
