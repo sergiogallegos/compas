@@ -417,7 +417,7 @@ pub fn read_package<R: Read + Seek>(
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(std::io::Error::other)?;
-        let name = entry.name().to_string();
+        let name = entry.name().map_err(std::io::Error::other)?.into_owned();
         if name == MANIFEST_ENTRY {
             entry.read_to_string(&mut manifest_json)?;
         } else if let Some(file) = name.strip_prefix(&prefix) {

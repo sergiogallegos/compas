@@ -4,7 +4,7 @@ Thanks for your interest! compas is a cross-platform real-time DJ app (Rust core
 in Tauri 2), open-source under the MIT license — contributions are welcome.
 
 ## Dev setup
-See `README.md` for prerequisites (Rust 2024 with 1.88+ for desktop or 1.85+ for the engine, Node ≥ 22.12, WebView2 / Xcode CLT, Tauri CLI).
+See `README.md` for prerequisites (Rust 2024 with 1.94+ for desktop or 1.85+ for the engine, Node ≥ 22.12, WebView2 / Xcode CLT, Tauri CLI).
 
 ## Before you push
 The engine crates build/test without WebView2 or a frontend build:

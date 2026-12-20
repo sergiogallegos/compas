@@ -69,7 +69,7 @@ Contributing & orientation: see `CONTRIBUTING.md` and `AGENTS.md`. Changes are t
 
 ## Prerequisites
 
-- **Rust** (Edition 2024, stable ≥ 1.88 for desktop, ≥ 1.85 for engine crates) — https://rustup.rs
+- **Rust** (Edition 2024, stable ≥ 1.94 for desktop, ≥ 1.85 for engine crates) — https://rustup.rs
 - **Node.js** ≥ 22.12 and **npm**
 - **Windows:** [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
   (preinstalled on Windows 11) and the **MSVC build tools** (Visual Studio C++ workload).

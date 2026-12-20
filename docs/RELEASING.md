@@ -3,7 +3,7 @@
 ## Before tagging
 
 1. Use a reviewed commit on the release branch. Match the Cargo workspace, Tauri and frontend versions and both lockfiles. Prepare `docs/releases/vX.Y.Z.md`, the changelog, user manual, privacy disclosures and website. Keep downloads pointed at the latest published build.
-2. Run the following from the repository root with stable Rust 1.88+ (Edition 2024), Node 22.12+ and desktop build prerequisites. Substitute the planned tag. Finish the tests before packaging to avoid competing builds in Cargo's target directory.
+2. Run the following from the repository root with stable Rust 1.94+ (Edition 2024), Node 22.12+ and desktop build prerequisites. Substitute the planned tag. Finish the tests before packaging to avoid competing builds in Cargo's target directory.
 
 ```sh
 node scripts/check-versions.mjs v0.2.0

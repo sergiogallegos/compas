@@ -2,8 +2,8 @@
 name = "compas-dj"
 version.workspace = true
 edition.workspace = true
-# Locked desktop dependencies (time, plist and serde_with) require Rust 1.88.
-rust-version = "1.88"
+# Tauri dialog and filesystem plugins require Rust 1.94.
+rust-version = "1.94"
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
@@ -20,9 +20,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tempfile = "3"
-tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2"
-tauri-plugin-updater = "2"   # in-app auto-update against GitHub Releases (latest.json + signed payloads)
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2.9"
+tauri-plugin-updater = "2.14.1"   # in-app auto-update against GitHub Releases (latest.json + signed payloads)
 tauri-plugin-process = "2"   # relaunch() after an update installs
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -37,9 +37,9 @@ compas-script = { workspace = true }   # sandboxed controller-scripting runtime 
 rtrb = { workspace = true }       # recording ring: master tap → WAV writer thread
 midir = "0.10"                    # cross-platform MIDI input (controllers → synth)
 hidapi = "2"                      # raw HID input for non-class-compliant controllers (NI, etc.)
-rusqlite = { version = "0.32", features = ["bundled"] }  # library + per-track state (cues/loops/grid/history)
+rusqlite = { version = "0.41.1", features = ["bundled"] }  # library + per-track state (cues/loops/grid/history)
 notify = "8"                      # live OS filesystem watch over registered library folders (auto-import)
-zip = { version = "4", default-features = false }  # pure-Rust crate packaging (export/import); Stored entries (audio is already compressed)
+zip = { version = "9.0.5", default-features = false }  # pure-Rust crate packaging (export/import); Stored entries (audio is already compressed)
 
 [lints]
 workspace = true

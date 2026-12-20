@@ -15,9 +15,14 @@ All notable changes to compas are documented here. Format follows
 - Two- and four-deck layouts, independent channel trim and waveform scrubbing.
 - Crate packages with audio, controller profile packs and diagnostic ZIP export.
 
+### Security
+
+- Updated the desktop updater, ZIP and SQLite libraries, audio ring buffer and related locked
+  dependencies following the release audit. Removed the old advisory exceptions from cargo-deny.
+
 ### Build
 
-- Migrated all six crates to Rust 2024 and Cargo resolver 3. Engine builds require Rust 1.85+ and the desktop app requires 1.88+.
+- Migrated all six crates to Rust 2024 and Cargo resolver 3. Engine builds require Rust 1.85+ and the desktop app requires 1.94+.
 - Unified desktop icons and web logos. Release builds validate the tag and run the full workspace tests.
 
 ### DJ reliability and interface
