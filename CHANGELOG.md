@@ -5,6 +5,10 @@ All notable changes to compas are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Cue and booth now report a missing selected output instead of playing through the system default.
+
 ## [0.2.0] — 2026-12-20
 
 [Release notes](docs/releases/v0.2.0.md)

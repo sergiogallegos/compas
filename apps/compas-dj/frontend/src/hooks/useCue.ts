@@ -5,6 +5,7 @@ import {
   setCueMix,
   setCueVolume,
   setDeckCue,
+  showError,
   startCueOutput,
   stopCueOutput,
 } from "../lib/ipc";
@@ -67,9 +68,8 @@ export function useCue(): CueApi {
         setCueMix(mix).catch(() => {});
         setCueVolume(volume).catch(() => {});
       }
-    } catch {
-      setEnabled(false);
-      setConnectedName(null);
+    } catch (error) {
+      void showError(error);
     }
   }, [enabled, device, mix, volume]);
 

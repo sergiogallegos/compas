@@ -89,6 +89,21 @@ pub fn open_booth_output_with_latency(
     open_monitor_output("booth", device_name, consumer, Some(latency))
 }
 
+// A named monitor must never leak into the system default (possibly the master).
+fn select_monitor<D>(
+    label: &str,
+    name: Option<&str>,
+    find: impl FnOnce(&str) -> Result<Option<D>>,
+    default: impl FnOnce() -> Option<D>,
+) -> Result<D> {
+    match name {
+        Some(want) => find(want)?.ok_or_else(|| {
+            CompasError::Device(format!("{label} output device '{want}' not found"))
+        }),
+        None => default().ok_or_else(|| CompasError::Device("no default output device".into())),
+    }
+}
+
 fn open_monitor_output(
     label: &str,
     device_name: Option<&str>,
@@ -96,19 +111,17 @@ fn open_monitor_output(
     latency: Option<Arc<MonitorLatency>>,
 ) -> Result<CueOutput> {
     let host = cpal::default_host();
-    let device = match device_name {
-        Some(want) => host
-            .output_devices()
-            .map_err(|e| CompasError::Device(e.to_string()))?
-            .find(|d| d.name().map(|n| n == want).unwrap_or(false))
-            .or_else(|| host.default_output_device())
-            .ok_or_else(|| {
-                CompasError::Device(format!("{label} output device '{want}' not found"))
-            })?,
-        None => host
-            .default_output_device()
-            .ok_or_else(|| CompasError::Device("no default output device".into()))?,
-    };
+    let device = select_monitor(
+        label,
+        device_name,
+        |want| {
+            Ok(host
+                .output_devices()
+                .map_err(|e| CompasError::Device(e.to_string()))?
+                .find(|d| d.name().is_ok_and(|n| n == want)))
+        },
+        || host.default_output_device(),
+    )?;
     let name = device.name().unwrap_or_else(|_| format!("{label} output"));
     let supported = device
         .default_output_config()
@@ -203,4 +216,38 @@ where
         )
         .map_err(|e| CompasError::Device(e.to_string()))?;
     Ok(stream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enumeration_failure_does_not_consult_the_default() {
+        let error = select_monitor::<()>(
+            "cue",
+            Some("Headphones"),
+            |_| Err(CompasError::Device("enumeration failed".into())),
+            || panic!("unexpected default lookup"),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("enumeration failed"));
+    }
+
+    #[test]
+    fn named_monitors_never_fall_back_to_master() {
+        let devices = ["Master", "Headphones"];
+        let find = |want: &str| Ok(devices.iter().copied().find(|name| *name == want));
+        for label in ["cue", "booth"] {
+            let select = |name| select_monitor(label, name, find, || Some(devices[0]));
+            assert_eq!(select(None).unwrap(), "Master");
+            assert_eq!(select(Some("Headphones")).unwrap(), "Headphones");
+            let error = select(Some("Unplugged")).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("{label} output device 'Unplugged' not found"))
+            );
+        }
+    }
 }

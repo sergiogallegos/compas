@@ -3,6 +3,7 @@ import {
   inTauri,
   listOutputDevices,
   setBoothVolume,
+  showError,
   startBoothOutput,
   stopBoothOutput,
 } from "../lib/ipc";
@@ -48,9 +49,8 @@ export function useBooth(): BoothApi {
         setEnabled(true);
         setBoothVolume(volume).catch(() => {});
       }
-    } catch {
-      setEnabled(false);
-      setConnectedName(null);
+    } catch (error) {
+      void showError(error);
     }
   }, [enabled, device, volume]);
 
