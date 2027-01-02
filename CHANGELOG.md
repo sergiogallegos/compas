@@ -8,6 +8,7 @@ All notable changes to compas are documented here. Format follows
 ### Fixed
 
 - Cue and booth now report a missing selected output instead of playing through the system default.
+  Settings keeps the missing device visible as unavailable after a rescan.
 
 ## [0.2.0] — 2026-12-20
 

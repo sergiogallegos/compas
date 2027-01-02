@@ -32,6 +32,7 @@ dropouts or unexpected state changes.
 | --- | --- |
 | Four decks at 48 kHz with key lock, FX and recording at 64, 128 and 256 frames where supported | No audible gaps or new xruns during each run. Note unsupported sizes separately. |
 | Cue one deck with its channel fader down, then change booth volume | The selected cue is audible in headphones only. Booth volume leaves master and recording levels unchanged. |
+| On isolated outputs, select a secondary device with monitoring off, disconnect it, rescan and try to start. Repeat for cue and booth. | The missing name shows as unavailable. Start reports an error and stays off. No monitor signal reaches the default output. Reconnecting and retrying works. Selecting Default output explicitly also works. |
 | Disconnect and reconnect the controller while playing | Playback continues and each control produces a single action after reconnect. |
 | Disconnect the interface during recording, then restore it at a different supported sample rate | The recording result is visible. Available tracks return paused and resume at the correct pitch when started manually. |
 | Record over 3 h 7 min at 48 kHz stereo float32 | An RF64-capable reader opens the file and can seek to and play the final minute. |
