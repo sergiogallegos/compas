@@ -284,8 +284,8 @@ notes.
     analysis; UI queue + override.*
 12. ⬜ **Sandboxed scripting layer** — a JS/TS controller-scripting runtime over the control bus
     (an `engine.*` API, declarative input + output/LED bindings, soft-takeover, a small std library,
-    and an in-app guided-learn editor). Turns compas into an extensible platform. *Rust: embed an
-    `rquickjs`/`boa` sandbox bound to the control bus; UI: mapping editor.*
+    and an in-app guided-learn editor). Turns compas into an extensible platform. *Extend the existing
+    `compas-script` QuickJS runtime and add a mapping editor.*
 
 **Later tiers:** compressed recording (FLAC/Opus) + a live cue-sheet; read-only library import from
 other DJ apps; split-cue (mono cue / mono master) monitoring; fold EQ + filter into the chain
