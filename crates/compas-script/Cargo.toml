@@ -2,7 +2,7 @@
 name = "compas-script"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.87"
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
@@ -11,7 +11,7 @@ description = "Sandboxed controller-scripting runtime (QuickJS via rquickjs). Qu
 [dependencies]
 # QuickJS bindings — a quarantined native dependency (like ort in compas-stems), justified for a
 # small, sandboxed controller-scripting engine. Out of `default-members` so core CI stays light.
-rquickjs = "0.6"
+rquickjs = "0.15"
 compas-core = { workspace = true }
 thiserror = { workspace = true }
 
