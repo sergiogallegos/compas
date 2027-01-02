@@ -268,7 +268,8 @@ after a nonempty take has been flushed and synced.
 
 ## Release artifacts
 
-All six crates use Rust Edition 2024 and Cargo resolver 3. Engine crates target Rust 1.85 or newer.
+All six crates use Rust Edition 2024 and Cargo resolver 3. The default engine crates target Rust 1.85 or newer.
+The separate controller scripting crate requires Rust 1.87 for rquickjs 0.15.
 The Tauri app requires 1.94 or newer for its locked desktop dependencies.
 
 The workspace version feeds the native build. The release workflow checks the version tag,
