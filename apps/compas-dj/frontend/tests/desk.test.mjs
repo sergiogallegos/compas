@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { effectiveKey } from "../src/lib/ipc.ts";
 import { visibleRows, emptyDeck, TRACK_HEIGHT } from "../src/lib/library.ts";
+import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
+import { toggleMonitor } from "../src/hooks/useMonitor.ts";
 
 test("key updates agree in both notations and preserve original metadata", () => {
   const meta = Object.freeze({ key_camelot: "7B", key_name: "F" });
@@ -29,3 +31,48 @@ test("10,000-track library keeps a bounded visible window across resize, filteri
     }
   }
 });
+
+for (const output of ["cue", "booth"]) {
+  test(`${output} reports failures, retries the selection and only uses default on request`, async (t) => {
+    globalThis.window = {};
+    t.after(() => {
+      clearMocks();
+      delete globalThis.window;
+    });
+    const starts = [];
+    const errors = [];
+    let fail = true;
+    mockIPC((cmd, args) => {
+      if (cmd === "plugin:dialog|message") {
+        errors.push([args.kind, args.message]);
+        return;
+      }
+      if (cmd === `start_${output}_output`) {
+        starts.push(args.device);
+        if (fail) throw "missing output";
+        return args.device ?? "System";
+      }
+      assert.equal(cmd, `stop_${output}_output`);
+      if (fail) throw "stop failed";
+    });
+
+    let connected = null;
+    const toggle = (device) => toggleMonitor(output, device, connected, name => { connected = name; });
+    await toggle("Phones");
+    assert.equal(connected, null);
+    assert.deepEqual(errors, [["error", "missing output"]]);
+    fail = false;
+    await toggle("Phones");
+    assert.equal(connected, "Phones");
+    fail = true;
+    await toggle("Phones");
+    assert.equal(connected, "Phones");
+    assert.deepEqual(errors.at(-1), ["error", "stop failed"]);
+    fail = false;
+    await toggle("Phones");
+    assert.equal(connected, null);
+    await toggle(null);
+    assert.equal(connected, "System");
+    assert.deepEqual(starts, ["Phones", "Phones", null]);
+  });
+}

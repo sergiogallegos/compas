@@ -177,6 +177,9 @@ function DevicePicker({
         disabled={disabled}
       >
         <option value="">{defaultLabel}</option>
+        {value !== null && !devices.includes(value) && (
+          <option value={value} disabled>{value} (Unavailable)</option>
+        )}
         {devices.map((device) => (
           <option key={device} value={device}>{device}</option>
         ))}

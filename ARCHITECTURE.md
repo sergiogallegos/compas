@@ -181,6 +181,12 @@ PFL/master blend, booth receives the post-master mix with its own smoothed gain,
 the post-master mix for the writer thread. Cue and booth streams also publish measured CPAL device
 latency plus their known prime-buffer latency through atomic `MonitorLatency` probes exposed via
 `engine_status`.
+
+When opening cue or booth, only an absent device name selects the system default. A named
+output must match an available device exactly. If opening fails, monitoring stays off, the UI
+reports the error and the selection remains available for retry. This check runs on the monitor
+thread before playback. It does not resolve duplicate names or recover an active stream.
+
 The next hardening pass should make these guarantees explicit:
 
 1. **Sync edge-case tests:** cover empty decks, late/early beatgrid anchors, tempo extremes,

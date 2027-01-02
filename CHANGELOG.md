@@ -5,6 +5,11 @@ All notable changes to compas are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Cue and booth now report a missing selected output instead of playing through the system default.
+  Settings keeps the missing device visible as unavailable after a rescan.
+
 ### Security
 
 - Updated controller scripting to rquickjs 0.15.0 for RUSTSEC-2026-0709 and replaced the yanked
